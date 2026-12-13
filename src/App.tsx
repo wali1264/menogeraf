@@ -1,0 +1,323 @@
+import { useEffect, useState } from 'react';
+import {
+  ArrowRightLeft,
+  Banknote,
+  BarChart3,
+  BookMarked,
+  BookOpen,
+  BookOpenCheck,
+  CalendarClock,
+  KeyRound,
+  LayoutDashboard,
+  LogOut,
+  Menu,
+  Printer,
+  Settings,
+  UserCheck,
+  UserCog,
+  Users,
+  X,
+} from 'lucide-react';
+import { motion, AnimatePresence } from 'motion/react';
+import { LoginView } from './components/auth/LoginView.tsx';
+import { SecurityModal } from './components/auth/SecurityModal.tsx';
+import { ModeSwitcher } from './components/common/ModeSwitcher.tsx';
+import { PersonAvatar } from './components/common/UiPrimitives.tsx';
+import { UnderDevelopmentView } from './components/common/UnderDevelopmentView.tsx';
+import { getVisibleModules, ROLE_LABELS } from './config/modules.ts';
+import { BooksModule } from './modules/core/BooksModule.tsx';
+import { DashboardModule } from './modules/core/DashboardModule.tsx';
+import { EmployeesModule } from './modules/core/EmployeesModule.tsx';
+import { ReservationsModule } from './modules/core/ReservationsModule.tsx';
+import { ShiftsModule } from './modules/core/ShiftsModule.tsx';
+import { VisitorsModule } from './modules/core/VisitorsModule.tsx';
+import { apiFetch, setAuthToken } from './services/api.ts';
+import type { AppMode, Book, ModuleId, SessionUser } from './types/library.ts';
+
+const MODULE_ICONS: Record<ModuleId, typeof LayoutDashboard> = {
+  dashboard: LayoutDashboard,
+  books: BookOpen,
+  reservations: BookMarked,
+  visitors: UserCheck,
+  employees: Users,
+  shifts: CalendarClock,
+  loans: ArrowRightLeft,
+  members: UserCog,
+  fines: Banknote,
+  reports: BarChart3,
+  settings: Settings,
+};
+
+export default function App() {
+  const [booting, setBooting] = useState(true);
+  const [needsSetup, setNeedsSetup] = useState(false);
+  const [currentUser, setCurrentUser] = useState<SessionUser | null>(null);
+
+  const [mode, setMode] = useState<AppMode>('professor');
+  const [activeModule, setActiveModule] = useState<ModuleId>('dashboard');
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [preselectedReserveBook, setPreselectedReserveBook] = useState<Book | null>(null);
+  const [securityOpen, setSecurityOpen] = useState(false);
+
+  useEffect(() => {
+    apiFetch<{ needsSetup: boolean }>('/api/auth/status')
+      .then((res) => setNeedsSetup(res.needsSetup))
+      .catch(() => setNeedsSetup(false))
+      .finally(() => setBooting(false));
+  }, []);
+
+  const visibleModules = getVisibleModules(mode);
+  const activeConfig = visibleModules.find((m) => m.id === activeModule) || visibleModules[0];
+
+  function handleModeChange(nextMode: AppMode) {
+    setMode(nextMode);
+    const allowed = getVisibleModules(nextMode);
+    if (!allowed.some((m) => m.id === activeModule)) {
+      setActiveModule('dashboard');
+    }
+  }
+
+  function handleLogout() {
+    setAuthToken(null);
+    setCurrentUser(null);
+    setActiveModule('dashboard');
+    apiFetch<{ needsSetup: boolean }>('/api/auth/status')
+      .then((res) => setNeedsSetup(res.needsSetup))
+      .catch(() => {});
+  }
+
+  if (booting) {
+    return (
+      <div className="min-h-screen bg-[#F3F6FA] flex items-center justify-center">
+        <div className="card-3d px-6 py-4 text-sm font-semibold text-slate-600">
+          در حال آماده‌سازی سامانه کتابخانه مرکزی پوهنتون غرجستان...
+        </div>
+      </div>
+    );
+  }
+
+  if (!currentUser) {
+    return (
+      <LoginView
+        needsSetup={needsSetup}
+        onAuthenticated={(user) => {
+          setNeedsSetup(false);
+          setCurrentUser(user);
+        }}
+      />
+    );
+  }
+
+  const coreList = visibleModules.filter((m) => m.group === 'core');
+  const extendedList = visibleModules.filter((m) => m.group === 'extended');
+
+  return (
+    <div className="min-h-screen bg-[#F3F6FA] flex text-slate-900">
+      {/* Mobile Sidebar Overlay */}
+      {mobileMenuOpen && (
+        <div
+          className="no-print fixed inset-0 z-40 bg-slate-900/35 backdrop-blur-[2px] lg:hidden"
+          onClick={() => setMobileMenuOpen(false)}
+        />
+      )}
+
+      {/* Luminous White Elevated Sidebar (Vendura-inspired airy design) */}
+      <aside
+        className={`no-print fixed lg:static inset-y-0 right-0 z-50 w-72 bg-white border-l border-slate-200/80 shadow-[0_0_40px_-15px_rgba(15,23,42,0.08)] flex flex-col justify-between transition-transform duration-200 lg:translate-x-0 ${
+          mobileMenuOpen ? 'translate-x-0' : 'translate-x-full'
+        }`}
+      >
+        <div className="overflow-y-auto">
+          {/* Compact Top Brand Header */}
+          <div className="flex items-center justify-between px-5 pt-4 pb-3.5">
+            <div className="flex items-center gap-2.5">
+              <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-blue-600 to-blue-700 text-white flex items-center justify-center shadow-[0_6px_14px_-4px_rgba(37,99,235,0.45)] shrink-0">
+                <BookOpenCheck className="w-[18px] h-[18px]" />
+              </div>
+              <div className="text-[16px] font-extrabold text-blue-600 tracking-tight whitespace-nowrap">
+                پوهنتون غرجستان
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen(false)}
+              className="lg:hidden p-1.5 text-slate-400 hover:text-slate-900 rounded-lg"
+              aria-label="بستن منو"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
+
+          {/* Navigation Menu */}
+          <nav className="px-4 pb-5 space-y-5">
+            <div className="space-y-1.5">
+              {coreList.map((item) => {
+                const Icon = MODULE_ICONS[item.id];
+                const isActive = activeConfig.id === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => {
+                      setActiveModule(item.id);
+                      setMobileMenuOpen(false);
+                    }}
+                    className={`w-full flex items-center gap-3.5 px-4 py-3 text-[14px] font-semibold rounded-xl transition-all duration-150 cursor-pointer ${
+                      isActive
+                        ? 'bg-gradient-to-l from-blue-600 to-blue-500 text-white shadow-[0_10px_20px_-6px_rgba(37,99,235,0.45)]'
+                        : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/80'
+                    }`}
+                  >
+                    <Icon className={`w-[18px] h-[18px] shrink-0 ${isActive ? 'text-white' : 'text-slate-400'}`} />
+                    <span className="truncate">{item.title}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {extendedList.length > 0 && (
+              <div className="pt-4 border-t border-slate-100 space-y-1.5">
+                <div className="px-4 pb-1 text-xs font-bold text-slate-400">
+                  امکانات تکمیلی
+                </div>
+                {extendedList.map((item) => {
+                  const Icon = MODULE_ICONS[item.id];
+                  const isActive = activeConfig.id === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => {
+                        setActiveModule(item.id);
+                        setMobileMenuOpen(false);
+                      }}
+                      className={`w-full flex items-center gap-3.5 px-4 py-3 text-[14px] font-semibold rounded-xl transition-all duration-150 cursor-pointer ${
+                        isActive
+                          ? 'bg-gradient-to-l from-blue-600 to-blue-500 text-white shadow-[0_10px_20px_-6px_rgba(37,99,235,0.45)]'
+                          : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/80'
+                      }`}
+                    >
+                      <Icon className={`w-[18px] h-[18px] shrink-0 ${isActive ? 'text-white' : 'text-slate-400'}`} />
+                      <span className="truncate">{item.title}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </nav>
+        </div>
+
+        {/* User Profile Card */}
+        <div className="p-4 border-t border-slate-100">
+          <div className="bg-slate-50/90 border border-slate-200/70 rounded-2xl p-3.5">
+            <div className="flex items-center gap-3">
+              <PersonAvatar name={currentUser.fullName} tone="blue" />
+              <div className="min-w-0">
+                <div className="text-xs font-bold text-slate-900 truncate">{currentUser.fullName}</div>
+                <div className="text-[11px] font-medium text-slate-500 mt-0.5 truncate">
+                  {ROLE_LABELS[currentUser.role]}
+                </div>
+              </div>
+            </div>
+            <div className="mt-3 grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setSecurityOpen(true)}
+                className="flex items-center justify-center gap-1.5 py-2 px-2.5 text-xs font-semibold text-slate-600 bg-white border border-slate-200/80 hover:text-blue-600 hover:border-blue-200 hover:bg-blue-50/50 rounded-xl transition-colors cursor-pointer"
+              >
+                <KeyRound className="w-3.5 h-3.5" />
+                <span>تغییر رمز</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleLogout}
+                className="flex items-center justify-center gap-1.5 py-2 px-2.5 text-xs font-semibold text-slate-600 bg-white border border-slate-200/80 hover:text-rose-700 hover:border-rose-200 hover:bg-rose-50/50 rounded-xl transition-colors cursor-pointer"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                <span>خروج</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </aside>
+
+      {/* Main Luminous Content Canvas */}
+      <div className="flex-1 min-w-0 flex flex-col">
+        {/* Open, Airy Top Bar */}
+        <header className="no-print sticky top-0 z-30 bg-[#F3F6FA]/85 backdrop-blur-md px-5 md:px-10 py-5 flex flex-wrap items-center justify-between gap-4">
+          <div className="flex items-center gap-3 min-w-0">
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen(true)}
+              className="lg:hidden p-2.5 bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 rounded-xl shadow-2xs"
+              aria-label="باز کردن منو"
+            >
+              <Menu className="w-5 h-5" />
+            </button>
+            <div className="min-w-0">
+              <h1 className="text-2xl md:text-[26px] font-extrabold text-slate-900 tracking-tight truncate">
+                {activeConfig.title}
+              </h1>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-3 shrink-0">
+            <ModeSwitcher mode={mode} onChange={handleModeChange} />
+            <button
+              type="button"
+              onClick={() => window.print()}
+              title="چاپ نمای فعلی"
+              className="p-2.5 bg-white border border-slate-200/80 text-slate-600 hover:text-blue-600 hover:border-blue-200 rounded-xl shadow-2xs transition-all cursor-pointer"
+            >
+              <Printer className="w-4 h-4" />
+            </button>
+          </div>
+        </header>
+
+        <main className="flex-1 px-5 md:px-10 pb-10 max-w-[1440px] w-full mx-auto">
+          <AnimatePresence mode="wait">
+            <motion.div
+              key={`${mode}-${activeConfig.id}`}
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -4 }}
+              transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+            >
+              {activeConfig.id === 'dashboard' && <DashboardModule onNavigate={setActiveModule} />}
+              {activeConfig.id === 'books' && (
+                <BooksModule
+                  currentUser={currentUser}
+                  onQuickReserve={(book) => {
+                    setPreselectedReserveBook(book);
+                    setActiveModule('reservations');
+                  }}
+                />
+              )}
+              {activeConfig.id === 'reservations' && (
+                <ReservationsModule
+                  currentUser={currentUser}
+                  preselectedBook={preselectedReserveBook}
+                  onClearPreselected={() => setPreselectedReserveBook(null)}
+                />
+              )}
+              {activeConfig.id === 'visitors' && <VisitorsModule currentUser={currentUser} />}
+              {activeConfig.id === 'employees' && <EmployeesModule currentUser={currentUser} />}
+              {activeConfig.id === 'shifts' && <ShiftsModule currentUser={currentUser} />}
+
+              {/* Extended Modules (Awaiting next development phase) */}
+              {mode === 'recommended' && activeConfig.group === 'extended' && (
+                <UnderDevelopmentView
+                  module={activeConfig}
+                  onGoDashboard={() => setActiveModule('dashboard')}
+                  onSwitchToProfessor={() => handleModeChange('professor')}
+                />
+              )}
+            </motion.div>
+          </AnimatePresence>
+        </main>
+      </div>
+
+      <SecurityModal open={securityOpen} onClose={() => setSecurityOpen(false)} currentUser={currentUser} />
+    </div>
+  );
+}

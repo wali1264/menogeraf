@@ -1,0 +1,33 @@
+appId: af.edu.gharjistan.library
+productName: Gharjistan Library
+electronVersion: "36.2.0"
+asar: true
+directories:
+  output: release
+  buildResources: build
+files:
+  - dist/**/*
+  - dist-electron/**/*
+  - electron/**/*
+  - build/icon.png
+  - package.json
+  - "!node_modules/**/*"
+win:
+  icon: build/icon.png
+  target:
+    - target: nsis
+      arch:
+        - x64
+    - target: portable
+      arch:
+        - x64
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: Gharjistan Library
+  artifactName: Gharjistan-Library-Setup-${version}.${ext}
+portable:
+  artifactName: Gharjistan-Library-Portable-${version}.${ext}

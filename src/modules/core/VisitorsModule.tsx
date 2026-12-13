@@ -1,0 +1,378 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { DoorOpen, LogOut, Search, Trash2, UserCheck, UserPlus, Users } from 'lucide-react';
+import { FACULTIES } from '../../config/modules.ts';
+import { apiFetch } from '../../services/api.ts';
+import type { SessionUser, Visitor } from '../../types/library.ts';
+import { formatShamsiDate, toFaDigits } from '../../utils/format.ts';
+import {
+  EmptyState,
+  MiniStatCard,
+  Modal,
+  PersonAvatar,
+  PrintButton,
+  PrintLetterhead,
+  StatusIndicator,
+} from '../../components/common/UiPrimitives.tsx';
+
+export function VisitorsModule({ currentUser }: { currentUser: SessionUser }) {
+  const [visitors, setVisitors] = useState<Visitor[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [search, setSearch] = useState('');
+  const [filterMode, setFilterMode] = useState<'all' | 'inside' | 'left'>('all');
+  const [error, setError] = useState('');
+
+  const [modalOpen, setModalOpen] = useState(false);
+  const [form, setForm] = useState({
+    full_name: '',
+    visitor_code: '',
+    visitor_type: 'محصل' as Visitor['visitor_type'],
+    faculty: FACULTIES[0] as string,
+    purpose: 'مطالعه سالن' as Visitor['purpose'],
+    notes: '',
+  });
+  const [saving, setSaving] = useState(false);
+  const [formError, setFormError] = useState('');
+
+  async function loadVisitors() {
+    setLoading(true);
+    setError('');
+    try {
+      const data = await apiFetch<{ visitors: Visitor[] }>('/api/visitors');
+      setVisitors(data.visitors);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'خطا در بارگذاری لیست مراجعه‌کنندگان');
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    loadVisitors();
+  }, []);
+
+  const stats = useMemo(() => {
+    const inside = visitors.filter((v) => !v.check_out_time).length;
+    const left = visitors.filter((v) => Boolean(v.check_out_time)).length;
+    return { total: visitors.length, inside, left };
+  }, [visitors]);
+
+  const filteredVisitors = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return visitors.filter((v) => {
+      if (filterMode === 'inside' && v.check_out_time) return false;
+      if (filterMode === 'left' && !v.check_out_time) return false;
+      if (!q) return true;
+      return (
+        v.full_name.toLowerCase().includes(q) ||
+        v.visitor_code.toLowerCase().includes(q) ||
+        v.faculty.toLowerCase().includes(q) ||
+        v.purpose.toLowerCase().includes(q)
+      );
+    });
+  }, [visitors, search, filterMode]);
+
+  async function handleCreate(e: React.FormEvent) {
+    e.preventDefault();
+    setFormError('');
+    setSaving(true);
+    try {
+      await apiFetch('/api/visitors', {
+        method: 'POST',
+        body: JSON.stringify(form),
+      });
+      setModalOpen(false);
+      setForm({
+        full_name: '',
+        visitor_code: '',
+        visitor_type: 'محصل',
+        faculty: FACULTIES[0],
+        purpose: 'مطالعه سالن',
+        notes: '',
+      });
+      await loadVisitors();
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : 'خطا در ثبت ورود مراجعه‌کننده');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleCheckout(id: number) {
+    try {
+      await apiFetch(`/api/visitors/${id}/checkout`, { method: 'PATCH', body: JSON.stringify({}) });
+      await loadVisitors();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'خطا در ثبت خروج');
+    }
+  }
+
+  async function handleDelete(id: number) {
+    try {
+      await apiFetch(`/api/visitors/${id}`, { method: 'DELETE' });
+      await loadVisitors();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'خطا در حذف رکورد');
+    }
+  }
+
+  return (
+    <div className="space-y-5">
+      <PrintLetterhead
+        reportTitle="دفتر ثبت مراجعه‌کنندگان سالن مطالعه"
+        subtitle={`تعداد رکوردها: ${toFaDigits(filteredVisitors.length)}`}
+      />
+
+      {/* Clickable 3D Stat Cards */}
+      <div className="no-print grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <MiniStatCard
+          label="کل مراجعه‌کنندگان"
+          value={stats.total}
+          icon={Users}
+          tone="blue"
+          active={filterMode === 'all'}
+          onClick={() => setFilterMode('all')}
+        />
+        <MiniStatCard
+          label="حاضر در سالن"
+          value={stats.inside}
+          icon={UserCheck}
+          tone="emerald"
+          active={filterMode === 'inside'}
+          onClick={() => setFilterMode('inside')}
+        />
+        <MiniStatCard
+          label="خارج‌شده"
+          value={stats.left}
+          icon={DoorOpen}
+          tone="slate"
+          active={filterMode === 'left'}
+          onClick={() => setFilterMode('left')}
+        />
+      </div>
+
+      {/* Minimal Instant Search Toolbar */}
+      <div className="no-print card-3d p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="relative flex-1">
+          <Search className="w-4 h-4 text-slate-400 absolute right-3.5 top-1/2 -translate-y-1/2" />
+          <input
+            type="text"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="جست‌وجوی آنی نام مراجعه‌کننده، آی‌دی یا پوهنځی..."
+            className="w-full pr-10 pl-4 py-2.5 text-sm bg-slate-50/80 border border-slate-200/80 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600 transition-all"
+          />
+        </div>
+
+        <div className="flex items-center gap-2.5 shrink-0">
+          <PrintButton label="چاپ لیست" />
+          <button
+            type="button"
+            onClick={() => setModalOpen(true)}
+            className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-bold rounded-xl btn-3d-primary cursor-pointer whitespace-nowrap"
+          >
+            <UserPlus className="w-4 h-4" />
+            <span>ثبت ورود</span>
+          </button>
+        </div>
+      </div>
+
+      {error && (
+        <div className="no-print p-3.5 text-sm font-medium text-rose-800 bg-rose-50 border border-rose-200 rounded-xl">
+          {error}
+        </div>
+      )}
+
+      {loading ? (
+        <div className="h-64 bg-white/80 border border-slate-200/70 rounded-2xl animate-pulse" />
+      ) : filteredVisitors.length === 0 ? (
+        <EmptyState
+          title="مراجعه‌کننده‌ای یافت نشد"
+          description="ورود محصلین و اساتید به سالن مطالعه را ثبت کنید."
+          actionLabel="ثبت ورود"
+          onAction={() => setModalOpen(true)}
+        />
+      ) : (
+        <div className="card-3d overflow-hidden print-clean">
+          <div className="overflow-x-auto">
+            <table className="w-full text-right text-sm">
+              <thead>
+                <tr className="bg-slate-50/80 text-xs text-slate-500 border-b border-slate-200/80">
+                  <th className="py-3.5 px-5 font-bold">مراجعه‌کننده</th>
+                  <th className="py-3.5 px-5 font-bold">پوهنځی</th>
+                  <th className="py-3.5 px-5 font-bold">هدف مراجعه</th>
+                  <th className="py-3.5 px-5 font-bold">زمان حضور</th>
+                  <th className="py-3.5 px-5 font-bold">وضعیت</th>
+                  <th className="no-print py-3.5 px-5 font-bold text-left">عملیات</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {filteredVisitors.map((v) => (
+                  <tr key={v.id} className="hover:bg-blue-50/30 transition-colors">
+                    <td className="py-4 px-5">
+                      <div className="flex items-center gap-3">
+                        <PersonAvatar name={v.full_name} tone={v.check_out_time ? 'slate' : 'blue'} />
+                        <div>
+                          <div className="font-bold text-slate-900">{v.full_name}</div>
+                          {v.visitor_code && (
+                            <div className="font-mono-code text-xs text-slate-400 mt-0.5">{v.visitor_code}</div>
+                          )}
+                        </div>
+                      </div>
+                    </td>
+                    <td className="py-4 px-5 text-xs">
+                      <div className="font-semibold text-slate-700">{v.faculty}</div>
+                      <div className="text-slate-400 mt-0.5">{v.visitor_type}</div>
+                    </td>
+                    <td className="py-4 px-5 text-xs font-medium text-slate-700">{v.purpose}</td>
+                    <td className="py-4 px-5 text-xs">
+                      <div className="font-semibold tabular-nums text-slate-700">
+                        {toFaDigits(v.check_in_time)}
+                        {v.check_out_time ? ` ← ${toFaDigits(v.check_out_time)}` : ''}
+                      </div>
+                      <div className="text-slate-400 tabular-nums mt-0.5">{formatShamsiDate(v.visit_date)}</div>
+                    </td>
+                    <td className="py-4 px-5">
+                      <StatusIndicator
+                        label={v.check_out_time ? 'خارج شده' : 'حاضر در سالن'}
+                        tone={v.check_out_time ? 'neutral' : 'info'}
+                      />
+                    </td>
+                    <td className="no-print py-4 px-5">
+                      <div className="flex items-center justify-end gap-1.5">
+                        {!v.check_out_time && (
+                          <button
+                            type="button"
+                            onClick={() => handleCheckout(v.id)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-blue-700 bg-blue-50 border border-blue-200/80 rounded-lg hover:bg-blue-100 cursor-pointer"
+                          >
+                            <LogOut className="w-3.5 h-3.5" />
+                            <span>ثبت خروج</span>
+                          </button>
+                        )}
+                        {currentUser.role === 'manager' && (
+                          <button
+                            type="button"
+                            onClick={() => handleDelete(v.id)}
+                            title="حذف"
+                            className="p-2 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg cursor-pointer"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      <Modal open={modalOpen} title="ثبت ورود مراجعه‌کننده" onClose={() => setModalOpen(false)}>
+        <form onSubmit={handleCreate} className="space-y-4">
+          {formError && (
+            <div className="p-3 text-xs font-medium text-rose-800 bg-rose-50 border border-rose-200 rounded-xl">
+              {formError}
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1.5">نام و تخلص *</label>
+              <input
+                type="text"
+                required
+                value={form.full_name}
+                onChange={(e) => setForm({ ...form, full_name: e.target.value })}
+                className="w-full px-3.5 py-2.5 text-sm border border-slate-200 rounded-xl focus:outline-none focus:border-blue-600"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1.5">شماره آی‌دی</label>
+              <input
+                type="text"
+                dir="ltr"
+                value={form.visitor_code}
+                onChange={(e) => setForm({ ...form, visitor_code: e.target.value })}
+                placeholder="GH-1403-..."
+                className="w-full px-3.5 py-2.5 text-sm font-mono-code border border-slate-200 rounded-xl focus:outline-none focus:border-blue-600"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1.5">نوع مراجعه‌کننده</label>
+              <select
+                value={form.visitor_type}
+                onChange={(e) => setForm({ ...form, visitor_type: e.target.value as Visitor['visitor_type'] })}
+                className="w-full px-3.5 py-2.5 text-sm border border-slate-200 rounded-xl focus:outline-none focus:border-blue-600"
+              >
+                <option value="محصل">محصل</option>
+                <option value="استاد">استاد</option>
+                <option value="مهمان">مهمان</option>
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1.5">پوهنځی</label>
+              <select
+                value={form.faculty}
+                onChange={(e) => setForm({ ...form, faculty: e.target.value })}
+                className="w-full px-3.5 py-2.5 text-sm border border-slate-200 rounded-xl focus:outline-none focus:border-blue-600"
+              >
+                {FACULTIES.map((f) => (
+                  <option key={f} value={f}>
+                    {f}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="md:col-span-2">
+              <label className="block text-xs font-bold text-slate-700 mb-1.5">هدف مراجعه</label>
+              <select
+                value={form.purpose}
+                onChange={(e) => setForm({ ...form, purpose: e.target.value as Visitor['purpose'] })}
+                className="w-full px-3.5 py-2.5 text-sm border border-slate-200 rounded-xl focus:outline-none focus:border-blue-600"
+              >
+                <option value="مطالعه سالن">مطالعه سالن</option>
+                <option value="تحقیق و مونوگراف">تحقیق و مونوگراف</option>
+                <option value="امانت و بازگشت">امانت و بازگشت</option>
+                <option value="منابع دیجیتال">منابع دیجیتال</option>
+                <option value="رزرو کتاب">رزرو کتاب</option>
+              </select>
+            </div>
+
+            <div className="md:col-span-2">
+              <label className="block text-xs font-bold text-slate-700 mb-1.5">توضیحات</label>
+              <input
+                type="text"
+                value={form.notes}
+                onChange={(e) => setForm({ ...form, notes: e.target.value })}
+                className="w-full px-3.5 py-2.5 text-sm border border-slate-200 rounded-xl focus:outline-none focus:border-blue-600"
+              />
+            </div>
+          </div>
+
+          <div className="flex items-center justify-end gap-2.5 pt-4 border-t border-slate-100">
+            <button
+              type="button"
+              onClick={() => setModalOpen(false)}
+              className="px-4 py-2.5 text-xs font-semibold text-slate-700 bg-slate-100 rounded-xl hover:bg-slate-200 cursor-pointer"
+            >
+              انصراف
+            </button>
+            <button
+              type="submit"
+              disabled={saving}
+              className="px-5 py-2.5 text-xs font-bold rounded-xl btn-3d-primary disabled:opacity-60 cursor-pointer"
+            >
+              {saving ? 'در حال ثبت...' : 'ثبت ورود'}
+            </button>
+          </div>
+        </form>
+      </Modal>
+    </div>
+  );
+}

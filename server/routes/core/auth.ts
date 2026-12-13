@@ -1,0 +1,318 @@
+import crypto from 'node:crypto';
+import { Router } from 'express';
+import { db } from '../../db/connection.ts';
+import {
+  createSessionToken,
+  hashPassword,
+  recordAudit,
+  requireAuth,
+  requireRole,
+  verifyPassword,
+  type AuthenticatedRequest,
+  type SessionUser,
+} from '../../security/auth.ts';
+import { requireNonEmptyString, ValidationError } from '../../utils/validation.ts';
+
+export const authRouter = Router();
+
+function getEnvPasscode(): string {
+  return (process.env.ADMIN_PASSCODE || '').trim();
+}
+
+function generateMasterKey(): string {
+  const part1 = crypto.randomBytes(2).toString('hex').toUpperCase();
+  const part2 = crypto.randomBytes(2).toString('hex').toUpperCase();
+  return `GHU-${part1}-${part2}`;
+}
+
+function ensureMasterKey(): string {
+  const row = db.prepare('SELECT master_key FROM auth_recovery WHERE id = 1').get() as
+    | { master_key: string }
+    | undefined;
+  if (row?.master_key) {
+    return row.master_key;
+  }
+  const created = generateMasterKey();
+  db.prepare("INSERT OR REPLACE INTO auth_recovery (id, master_key, updated_at) VALUES (1, ?, datetime('now'))").run(
+    created
+  );
+  return created;
+}
+
+function hasClaimedManagerPassword(): boolean {
+  const row = db
+    .prepare(
+      "SELECT COUNT(*) AS cnt FROM employees WHERE role = 'manager' AND password_hash IS NOT NULL AND password_hash != ''"
+    )
+    .get() as { cnt: number };
+  return Number(row.cnt) > 0;
+}
+
+authRouter.get('/status', (_req, res) => {
+  const envConfigured = getEnvPasscode().length > 0;
+  const claimed = hasClaimedManagerPassword();
+  res.json({
+    needsSetup: !envConfigured && !claimed,
+    hasEnvPasscode: envConfigured,
+  });
+});
+
+authRouter.post('/setup', (req, res) => {
+  try {
+    if (getEnvPasscode().length > 0 || hasClaimedManagerPassword()) {
+      res.status(409).json({ error: 'حساب مدیر قبلاً راه‌اندازی شده است. لطفاً وارد شوید.' });
+      return;
+    }
+
+    const username = requireNonEmptyString(req.body?.username || 'admin', 'نام کاربری', 50).toLowerCase();
+    const password = requireNonEmptyString(req.body?.password, 'رمز عبور', 128);
+    if (password.length < 6) {
+      throw new ValidationError('رمز عبور مدیر باید حداقل ۶ کاراکتر باشد.');
+    }
+
+    const passwordHash = hashPassword(password);
+    const existingAdmin = db
+      .prepare("SELECT id, full_name, role, position FROM employees WHERE role = 'manager' ORDER BY id ASC LIMIT 1")
+      .get() as { id: number; full_name: string; role: 'manager'; position: string } | undefined;
+
+    let managerId: number;
+    let fullName: string;
+    let position: string;
+
+    if (existingAdmin) {
+      db.prepare('UPDATE employees SET username = ?, password_hash = ?, is_active = 1 WHERE id = ?').run(
+        username,
+        passwordHash,
+        existingAdmin.id
+      );
+      managerId = existingAdmin.id;
+      fullName = existingAdmin.full_name;
+      position = existingAdmin.position;
+    } else {
+      fullName = requireNonEmptyString(req.body?.fullName || 'مدیر کتابخانه مرکزی', 'نام کامل مدیر', 120);
+      position = 'مدیر مسئول کتابخانه مرکزی';
+      const result = db
+        .prepare(
+          `INSERT INTO employees (employee_code, full_name, position, department, hire_date, role, username, password_hash, is_active)
+           VALUES ('GH-EMP-101', ?, ?, 'مدیریت کتابخانه مرکزی', date('now'), 'manager', ?, ?, 1)`
+        )
+        .run(fullName, position, username, passwordHash);
+      managerId = Number(result.lastInsertRowid);
+    }
+
+    const masterKey = ensureMasterKey();
+    const user: SessionUser = {
+      id: managerId,
+      username,
+      fullName,
+      role: 'manager',
+      position,
+    };
+
+    const token = createSessionToken(user);
+    recordAudit(user, 'راه‌اندازی اولیه', 'employee', managerId, 'تنظیم رمز عبور اولیه مدیر سیستم');
+    res.status(201).json({ token, user, masterKey });
+  } catch (err) {
+    if (err instanceof ValidationError) {
+      res.status(err.status).json({ error: err.message });
+      return;
+    }
+    res.status(500).json({ error: 'خطا در راه‌اندازی حساب مدیر' });
+  }
+});
+
+authRouter.post('/login', (req, res) => {
+  try {
+    const username = requireNonEmptyString(req.body?.username, 'نام کاربری', 50).toLowerCase();
+    const password = requireNonEmptyString(req.body?.password, 'رمز عبور', 128);
+
+    const row = db
+      .prepare(
+        'SELECT id, username, full_name, role, position, password_hash, is_active FROM employees WHERE lower(username) = ?'
+      )
+      .get(username) as
+      | {
+          id: number;
+          username: string;
+          full_name: string;
+          role: 'manager' | 'librarian' | 'assistant';
+          position: string;
+          password_hash: string | null;
+          is_active: number;
+        }
+      | undefined;
+
+    if (!row || row.is_active !== 1) {
+      res.status(401).json({ error: 'نام کاربری یا رمز عبور اشتباه است.' });
+      return;
+    }
+
+    const envPasscode = getEnvPasscode();
+    let authenticated = false;
+
+    if (envPasscode && row.role === 'manager') {
+      const providedBuf = Buffer.from(password, 'utf8');
+      const expectedBuf = Buffer.from(envPasscode, 'utf8');
+      if (providedBuf.length === expectedBuf.length && crypto.timingSafeEqual(providedBuf, expectedBuf)) {
+        authenticated = true;
+      }
+    }
+
+    if (!authenticated && row.password_hash) {
+      authenticated = verifyPassword(password, row.password_hash);
+    }
+
+    if (!authenticated) {
+      res.status(401).json({ error: 'نام کاربری یا رمز عبور اشتباه است.' });
+      return;
+    }
+
+    const user: SessionUser = {
+      id: row.id,
+      username: row.username,
+      fullName: row.full_name,
+      role: row.role,
+      position: row.position,
+    };
+
+    const token = createSessionToken(user);
+    recordAudit(user, 'ورود به سیستم', 'auth', row.id, `ورود کاربر ${row.username}`);
+    res.json({ token, user });
+  } catch (err) {
+    if (err instanceof ValidationError) {
+      res.status(err.status).json({ error: err.message });
+      return;
+    }
+    res.status(500).json({ error: 'خطا در ورود به سیستم' });
+  }
+});
+
+authRouter.post('/change-password', requireAuth, (req: AuthenticatedRequest, res) => {
+  try {
+    const userId = req.user!.id;
+    const currentPassword = requireNonEmptyString(req.body?.currentPassword, 'رمز عبور فعلی', 128);
+    const newPassword = requireNonEmptyString(req.body?.newPassword, 'رمز عبور جدید', 128);
+
+    if (newPassword.length < 6) {
+      throw new ValidationError('رمز عبور جدید باید حداقل ۶ کاراکتر باشد.');
+    }
+
+    const row = db
+      .prepare('SELECT id, role, password_hash FROM employees WHERE id = ? AND is_active = 1')
+      .get(userId) as { id: number; role: string; password_hash: string | null } | undefined;
+
+    if (!row) {
+      res.status(404).json({ error: 'حساب کاربری یافت نشد.' });
+      return;
+    }
+
+    const envPasscode = getEnvPasscode();
+    let verified = false;
+    if (envPasscode && row.role === 'manager') {
+      const providedBuf = Buffer.from(currentPassword, 'utf8');
+      const expectedBuf = Buffer.from(envPasscode, 'utf8');
+      if (providedBuf.length === expectedBuf.length && crypto.timingSafeEqual(providedBuf, expectedBuf)) {
+        verified = true;
+      }
+    }
+    if (!verified && row.password_hash) {
+      verified = verifyPassword(currentPassword, row.password_hash);
+    }
+
+    if (!verified) {
+      res.status(401).json({ error: 'رمز عبور فعلی اشتباه است.' });
+      return;
+    }
+
+    const nextHash = hashPassword(newPassword);
+    db.prepare('UPDATE employees SET password_hash = ? WHERE id = ?').run(nextHash, userId);
+    recordAudit(req.user, 'تغییر رمز عبور', 'auth', userId, 'تغییر رمز عبور حساب شخصی');
+    res.json({ success: true, message: 'رمز عبور با موفقیت تغییر یافت.' });
+  } catch (err) {
+    if (err instanceof ValidationError) {
+      res.status(err.status).json({ error: err.message });
+      return;
+    }
+    res.status(500).json({ error: 'خطا در تغییر رمز عبور' });
+  }
+});
+
+authRouter.get('/master-key', requireAuth, requireRole('manager'), (_req, res) => {
+  const masterKey = ensureMasterKey();
+  res.json({ masterKey });
+});
+
+authRouter.post('/master-key/regenerate', requireAuth, requireRole('manager'), (req: AuthenticatedRequest, res) => {
+  const masterKey = generateMasterKey();
+  db.prepare("INSERT OR REPLACE INTO auth_recovery (id, master_key, updated_at) VALUES (1, ?, datetime('now'))").run(
+    masterKey
+  );
+  recordAudit(req.user, 'تغییر شاه‌کلید', 'auth', req.user!.id, 'تولید شاه‌کلید جدید بازیابی مدیر');
+  res.json({ masterKey });
+});
+
+authRouter.post('/recover-manager', (req, res) => {
+  try {
+    const providedKey = requireNonEmptyString(req.body?.masterKey, 'شاه‌کلید بازیابی', 64).toUpperCase();
+    const newPassword = requireNonEmptyString(req.body?.newPassword, 'رمز عبور جدید', 128);
+
+    if (newPassword.length < 6) {
+      throw new ValidationError('رمز عبور جدید مدیر باید حداقل ۶ کاراکتر باشد.');
+    }
+
+    const storedKey = ensureMasterKey();
+    const providedBuf = Buffer.from(providedKey, 'utf8');
+    const storedBuf = Buffer.from(storedKey, 'utf8');
+    if (providedBuf.length !== storedBuf.length || !crypto.timingSafeEqual(providedBuf, storedBuf)) {
+      res.status(401).json({ error: 'شاه‌کلید واردشده نامعتبر است.' });
+      return;
+    }
+
+    const managerRow = db
+      .prepare("SELECT id, username, full_name, role, position FROM employees WHERE role = 'manager' ORDER BY id ASC LIMIT 1")
+      .get() as
+      | {
+          id: number;
+          username: string | null;
+          full_name: string;
+          role: 'manager';
+          position: string;
+        }
+      | undefined;
+
+    if (!managerRow) {
+      res.status(404).json({ error: 'حساب مدیر در سیستم یافت نشد.' });
+      return;
+    }
+
+    const username = managerRow.username || 'admin';
+    const nextHash = hashPassword(newPassword);
+    db.prepare('UPDATE employees SET username = ?, password_hash = ?, is_active = 1 WHERE id = ?').run(
+      username,
+      nextHash,
+      managerRow.id
+    );
+
+    const user: SessionUser = {
+      id: managerRow.id,
+      username,
+      fullName: managerRow.full_name,
+      role: 'manager',
+      position: managerRow.position,
+    };
+
+    const token = createSessionToken(user);
+    recordAudit(user, 'بازیابی رمز با شاه‌کلید', 'auth', managerRow.id, 'بازنشانی رمز عبور مدیر با شاه‌کلید');
+    res.json({ token, user });
+  } catch (err) {
+    if (err instanceof ValidationError) {
+      res.status(err.status).json({ error: err.message });
+      return;
+    }
+    res.status(500).json({ error: 'خطا در بازیابی رمز عبور مدیر' });
+  }
+});
+
+authRouter.get('/me', requireAuth, (req: AuthenticatedRequest, res) => {
+  res.json({ user: req.user });
+});

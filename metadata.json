@@ -1,0 +1,6 @@
+{
+  "name": "کتابخانه مرکزی پوهنتون غرجستان",
+  "description": "سامانه جامع مدیریت کتابخانه مرکزی پوهنتون غرجستان — مدیریت کتاب‌ها، کارمندان، شیفت‌ها، مراجعین، رزرو، امانت و گزارش‌های تحلیلی",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
