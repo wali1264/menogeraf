@@ -12,6 +12,10 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: build-windows-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build-windows:
     runs-on: windows-latest
@@ -34,22 +38,36 @@ jobs:
       - name: Build frontend & bundled SQLite server
         run: npm run build:desktop
 
-      - name: Package Windows NSIS Installer & Portable EXE
+      - name: Package Windows NSIS Installer (.exe)
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
-        run: npx electron-builder --win nsis portable --publish never
+        run: npx electron-builder --win nsis --publish never
 
-      - name: Upload Windows .exe installers as Workflow Artifacts
-        uses: actions/upload-artifact@v4
+      - name: Point 'latest' tag to current commit
+        if: "!startsWith(github.ref, 'refs/tags/v')"
+        continue-on-error: true
+        shell: bash
+        run: |
+          git tag -f latest "$GITHUB_SHA"
+          git push -f origin refs/tags/latest
+
+      - name: Publish latest Windows Installer to GitHub Release
+        if: "!startsWith(github.ref, 'refs/tags/v')"
+        uses: softprops/action-gh-release@v2
         with:
-          name: Gharjistan-Library-Windows-Installers
-          path: |
-            release/*.exe
-            !release/*.blockmap
-          retention-days: 90
+          tag_name: latest
+          name: "Gharjistan Library — آخرین نسخه نصبی ویندوز"
+          make_latest: "true"
+          body: |
+            آخرین نسخه نصبی سامانه مدیریت کتابخانه مرکزی پوهنتون غرجستان (به‌روزرسانی خودکار با هر تغییر کد).
 
-      - name: Attach .exe files to GitHub Release (on version tags)
+            - فایل نصبی ویندوز (۶۴ بیتی): `Gharjistan-Library-Setup.exe`
+            - آخرین کامیت: `${{ github.sha }}`
+          files: release/Gharjistan-Library-Setup.exe
+
+      - name: Publish versioned GitHub Release (on v* tags)
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: release/*.exe
+          make_latest: "true"
+          files: release/Gharjistan-Library-Setup.exe

@@ -18,9 +18,6 @@ win:
     - target: nsis
       arch:
         - x64
-    - target: portable
-      arch:
-        - x64
 nsis:
   oneClick: false
   perMachine: false
@@ -28,6 +25,4 @@ nsis:
   createDesktopShortcut: true
   createStartMenuShortcut: true
   shortcutName: Gharjistan Library
-  artifactName: Gharjistan-Library-Setup-${version}.${ext}
-portable:
-  artifactName: Gharjistan-Library-Portable-${version}.${ext}
+  artifactName: Gharjistan-Library-Setup.${ext}
