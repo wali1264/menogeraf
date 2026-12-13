@@ -24,7 +24,6 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: "22"
-          cache: "npm"
 
       - name: Install project dependencies
         run: npm install
@@ -36,6 +35,8 @@ jobs:
         run: npm run build:desktop
 
       - name: Package Windows NSIS Installer & Portable EXE
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
         run: npx electron-builder --win nsis portable --publish never
 
       - name: Upload Windows .exe installers as Workflow Artifacts
