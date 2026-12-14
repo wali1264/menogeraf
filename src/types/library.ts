@@ -37,6 +37,8 @@ export interface Book {
   shelf_location: string;
   total_copies: number;
   available_copies: number;
+  ready_reservations_count?: number;
+  waiting_reservations_count?: number;
   description: string;
   created_at: string;
   updated_at: string;
@@ -119,6 +121,8 @@ export interface Member {
   joined_date: string;
   expiry_date: string;
   active_loans_count?: number;
+  overdue_loans_count?: number;
+  unpaid_fines_afn?: number;
 }
 
 export interface Loan {
@@ -126,29 +130,76 @@ export interface Loan {
   book_id: number;
   book_title: string;
   book_barcode: string;
+  book_author?: string;
+  book_faculty?: string;
+  shelf_location?: string;
   member_id: number;
   member_name: string;
   member_code: string;
   member_faculty: string;
+  member_type?: string;
+  member_phone?: string;
+  max_loans?: number;
   issued_by_name?: string;
   loan_date: string;
   due_date: string;
   return_date: string;
   status: 'امانت' | 'تمدید شده' | 'برگشت‌داده‌شده' | 'تاخیردار';
   notes: string;
+  days_remaining?: number;
+  days_overdue?: number;
+  estimated_fine_afn?: number;
+  waiting_reservations_count?: number;
+  recorded_fine_afn?: number | null;
+  recorded_fine_status?: string | null;
+}
+
+export interface LoanPolicy {
+  library_name: string;
+  max_loan_days: number;
+  daily_fine_afn: number;
+}
+
+export interface ReturnPreview {
+  loan: Loan;
+  days_overdue: number;
+  daily_fine_afn: number;
+  fine_amount_afn: number;
+  next_reservation: {
+    id: number;
+    requester_name: string;
+    requester_code: string;
+    phone: string;
+    faculty: string;
+  } | null;
+}
+
+export type LoanPrefill =
+  | { kind: 'book'; book: Book }
+  | { kind: 'reservation'; reservation: Reservation }
+  | { kind: 'member'; member: Member };
+
+export interface MemberProfile {
+  member: Member;
+  loans: Loan[];
+  reservations: Reservation[];
+  fines: Fine[];
 }
 
 export interface Fine {
   id: number;
-  loan_id: number;
+  loan_id: number | null;
   member_id: number;
   member_name: string;
   member_code: string;
+  member_phone?: string;
   faculty: string;
   book_title: string;
+  book_barcode?: string;
   days_overdue: number;
   amount_afn: number;
   paid_amount_afn: number;
+  remaining_afn?: number;
   status: 'پرداخت‌نشده' | 'تسویه‌شده' | 'بخشوده‌شده';
   recorded_at: string;
   paid_at: string;
@@ -179,9 +230,120 @@ export interface CoreDashboardData {
     currentlyInside: number;
     waitingReservations: number;
     readyReservations: number;
+    activeMembers?: number;
+    activeLoans?: number;
+    overdueLoans?: number;
+    unpaidFinesAfn?: number;
   };
   todayShifts: Shift[];
   priorityReservations: Reservation[];
   facultyBreakdown: Array<{ faculty: string; titles_count: number; copies_count: number }>;
   recentVisitors: Visitor[];
+  overdueLoansPreview?: Array<{
+    id: number;
+    book_title: string;
+    book_barcode: string;
+    member_name: string;
+    member_code: string;
+    due_date: string;
+  }>;
+}
+
+export interface ReportsData {
+  filters: {
+    from: string;
+    to: string;
+    faculty: string;
+  };
+  policy: {
+    library_name: string;
+    daily_fine_afn: number;
+  };
+  summary: {
+    totalTitles: number;
+    totalCopies: number;
+    availableCopies: number;
+    loanedCopies: number;
+    totalMembers: number;
+    activeMembers: number;
+    suspendedMembers: number;
+    expiredMembers: number;
+    totalLoans: number;
+    activeLoans: number;
+    overdueLoans: number;
+    returnedLoans: number;
+    totalFinesAfn: number;
+    collectedFinesAfn: number;
+    unpaidFinesAfn: number;
+    waivedFinesAfn: number;
+    totalVisitors: number;
+    waitingReservations: number;
+    readyReservations: number;
+  };
+  booksByFaculty: Array<{
+    faculty: string;
+    titles: number;
+    total_copies: number;
+    available_copies: number;
+    loaned_copies: number;
+    active_loans_count: number;
+  }>;
+  visitorsByPurpose: Array<{ purpose: string; count: number }>;
+  membersByType: Array<{ member_type: string; count: number }>;
+  reservationsSummary: Array<{ status: string; count: number }>;
+  topBorrowedBooks: Array<{
+    id: number;
+    title: string;
+    author: string;
+    barcode: string;
+    faculty: string;
+    total_copies: number;
+    available_copies: number;
+    loans_count: number;
+    reservations_count: number;
+  }>;
+  topActiveMembers: Array<{
+    id: number;
+    full_name: string;
+    member_code: string;
+    member_type: string;
+    faculty: string;
+    loans_count: number;
+    active_loans_count: number;
+    unpaid_fines_afn: number;
+  }>;
+  overdueLoansList: Array<{
+    id: number;
+    loan_date: string;
+    due_date: string;
+    status: string;
+    book_title: string;
+    book_barcode: string;
+    member_name: string;
+    member_code: string;
+    member_faculty: string;
+    member_phone: string;
+    days_overdue: number;
+    estimated_fine_afn: number;
+  }>;
+  unpaidFinesList: Array<{
+    id: number;
+    days_overdue: number;
+    amount_afn: number;
+    paid_amount_afn: number;
+    remaining_afn: number;
+    recorded_at: string;
+    notes: string;
+    member_name: string;
+    member_code: string;
+    faculty: string;
+    member_phone: string;
+    book_title: string;
+  }>;
+  monthlyTrend: Array<{
+    month: string;
+    loans_count: number;
+    visitors_count: number;
+    fines_afn: number;
+  }>;
 }

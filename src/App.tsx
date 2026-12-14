@@ -21,18 +21,22 @@ import {
 import { motion, AnimatePresence } from 'motion/react';
 import { LoginView } from './components/auth/LoginView.tsx';
 import { SecurityModal } from './components/auth/SecurityModal.tsx';
-import { ModeSwitcher } from './components/common/ModeSwitcher.tsx';
 import { PersonAvatar } from './components/common/UiPrimitives.tsx';
-import { UnderDevelopmentView } from './components/common/UnderDevelopmentView.tsx';
-import { getVisibleModules, ROLE_LABELS } from './config/modules.ts';
+import { TrialLockScreen } from './components/common/TrialLockScreen.tsx';
+import { MODULE_REGISTRY, ROLE_LABELS } from './config/modules.ts';
 import { BooksModule } from './modules/core/BooksModule.tsx';
 import { DashboardModule } from './modules/core/DashboardModule.tsx';
 import { EmployeesModule } from './modules/core/EmployeesModule.tsx';
 import { ReservationsModule } from './modules/core/ReservationsModule.tsx';
 import { ShiftsModule } from './modules/core/ShiftsModule.tsx';
 import { VisitorsModule } from './modules/core/VisitorsModule.tsx';
-import { apiFetch, setAuthToken } from './services/api.ts';
-import type { AppMode, Book, ModuleId, SessionUser } from './types/library.ts';
+import { FinesModule } from './modules/extended/FinesModule.tsx';
+import { LoansModule } from './modules/extended/LoansModule.tsx';
+import { MembersModule } from './modules/extended/MembersModule.tsx';
+import { ReportsModule } from './modules/extended/ReportsModule.tsx';
+import { SettingsModule } from './modules/extended/SettingsModule.tsx';
+import { apiFetch, onTrialExpired, onUnauthorized, setAuthToken } from './services/api.ts';
+import type { Book, LoanPrefill, ModuleId, SessionUser } from './types/library.ts';
 
 const MODULE_ICONS: Record<ModuleId, typeof LayoutDashboard> = {
   dashboard: LayoutDashboard,
@@ -52,30 +56,60 @@ export default function App() {
   const [booting, setBooting] = useState(true);
   const [needsSetup, setNeedsSetup] = useState(false);
   const [currentUser, setCurrentUser] = useState<SessionUser | null>(null);
+  const [trialLocked, setTrialLocked] = useState<{ clockRollback?: boolean; tampered?: boolean } | null>(null);
+  const [retryingTrial, setRetryingTrial] = useState(false);
 
-  const [mode, setMode] = useState<AppMode>('professor');
   const [activeModule, setActiveModule] = useState<ModuleId>('dashboard');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [preselectedReserveBook, setPreselectedReserveBook] = useState<Book | null>(null);
+  const [loanPrefill, setLoanPrefill] = useState<LoanPrefill | null>(null);
   const [securityOpen, setSecurityOpen] = useState(false);
 
-  useEffect(() => {
-    apiFetch<{ needsSetup: boolean }>('/api/auth/status')
-      .then((res) => setNeedsSetup(res.needsSetup))
-      .catch(() => setNeedsSetup(false))
-      .finally(() => setBooting(false));
-  }, []);
-
-  const visibleModules = getVisibleModules(mode);
-  const activeConfig = visibleModules.find((m) => m.id === activeModule) || visibleModules[0];
-
-  function handleModeChange(nextMode: AppMode) {
-    setMode(nextMode);
-    const allowed = getVisibleModules(nextMode);
-    if (!allowed.some((m) => m.id === activeModule)) {
-      setActiveModule('dashboard');
+  async function checkBootStatus() {
+    try {
+      const trial = await apiFetch<{
+        expired: boolean;
+        clockRollback?: boolean;
+        tampered?: boolean;
+      }>('/api/trial-status');
+      if (trial.expired) {
+        setTrialLocked({ clockRollback: trial.clockRollback, tampered: trial.tampered });
+        return;
+      }
+      setTrialLocked(null);
+      const status = await apiFetch<{ needsSetup: boolean }>('/api/auth/status');
+      setNeedsSetup(status.needsSetup);
+    } catch {
+      setNeedsSetup(false);
+    } finally {
+      setBooting(false);
+      setRetryingTrial(false);
     }
   }
+
+  useEffect(() => {
+    checkBootStatus();
+  }, []);
+
+  useEffect(() => {
+    return onUnauthorized(() => {
+      setCurrentUser(null);
+      setActiveModule('dashboard');
+      apiFetch<{ needsSetup: boolean }>('/api/auth/status')
+        .then((res) => setNeedsSetup(res.needsSetup))
+        .catch(() => {});
+    });
+  }, []);
+
+  useEffect(() => {
+    return onTrialExpired((info) => {
+      setAuthToken(null);
+      setCurrentUser(null);
+      setTrialLocked(info);
+    });
+  }, []);
+
+  const activeConfig = MODULE_REGISTRY.find((m) => m.id === activeModule) || MODULE_REGISTRY[0];
 
   function handleLogout() {
     setAuthToken(null);
@@ -96,6 +130,20 @@ export default function App() {
     );
   }
 
+  if (trialLocked) {
+    return (
+      <TrialLockScreen
+        clockRollback={trialLocked.clockRollback}
+        tampered={trialLocked.tampered}
+        retrying={retryingTrial}
+        onRetry={() => {
+          setRetryingTrial(true);
+          checkBootStatus();
+        }}
+      />
+    );
+  }
+
   if (!currentUser) {
     return (
       <LoginView
@@ -108,8 +156,8 @@ export default function App() {
     );
   }
 
-  const coreList = visibleModules.filter((m) => m.group === 'core');
-  const extendedList = visibleModules.filter((m) => m.group === 'extended');
+  const coreList = MODULE_REGISTRY.filter((m) => m.group === 'core');
+  const extendedList = MODULE_REGISTRY.filter((m) => m.group === 'extended');
 
   return (
     <div className="min-h-screen bg-[#F3F6FA] flex text-slate-900">
@@ -121,7 +169,7 @@ export default function App() {
         />
       )}
 
-      {/* Luminous White Elevated Sidebar (Vendura-inspired airy design) */}
+      {/* Luminous White Elevated Sidebar */}
       <aside
         className={`no-print fixed lg:static inset-y-0 right-0 z-50 w-72 bg-white border-l border-slate-200/80 shadow-[0_0_40px_-15px_rgba(15,23,42,0.08)] flex flex-col justify-between transition-transform duration-200 lg:translate-x-0 ${
           mobileMenuOpen ? 'translate-x-0' : 'translate-x-full'
@@ -148,7 +196,7 @@ export default function App() {
             </button>
           </div>
 
-          {/* Navigation Menu */}
+          {/* Unified Navigation Menu */}
           <nav className="px-4 pb-5 space-y-5">
             <div className="space-y-1.5">
               {coreList.map((item) => {
@@ -175,35 +223,33 @@ export default function App() {
               })}
             </div>
 
-            {extendedList.length > 0 && (
-              <div className="pt-4 border-t border-slate-100 space-y-1.5">
-                <div className="px-4 pb-1 text-xs font-bold text-slate-400">
-                  امکانات تکمیلی
-                </div>
-                {extendedList.map((item) => {
-                  const Icon = MODULE_ICONS[item.id];
-                  const isActive = activeConfig.id === item.id;
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() => {
-                        setActiveModule(item.id);
-                        setMobileMenuOpen(false);
-                      }}
-                      className={`w-full flex items-center gap-3.5 px-4 py-3 text-[14px] font-semibold rounded-xl transition-all duration-150 cursor-pointer ${
-                        isActive
-                          ? 'bg-gradient-to-l from-blue-600 to-blue-500 text-white shadow-[0_10px_20px_-6px_rgba(37,99,235,0.45)]'
-                          : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/80'
-                      }`}
-                    >
-                      <Icon className={`w-[18px] h-[18px] shrink-0 ${isActive ? 'text-white' : 'text-slate-400'}`} />
-                      <span className="truncate">{item.title}</span>
-                    </button>
-                  );
-                })}
+            <div className="pt-4 border-t border-slate-100 space-y-1.5">
+              <div className="px-4 pb-1 text-xs font-bold text-slate-400">
+                گردش امانت و مدیریت جامع
               </div>
-            )}
+              {extendedList.map((item) => {
+                const Icon = MODULE_ICONS[item.id];
+                const isActive = activeConfig.id === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => {
+                      setActiveModule(item.id);
+                      setMobileMenuOpen(false);
+                    }}
+                    className={`w-full flex items-center gap-3.5 px-4 py-3 text-[14px] font-semibold rounded-xl transition-all duration-150 cursor-pointer ${
+                      isActive
+                        ? 'bg-gradient-to-l from-blue-600 to-blue-500 text-white shadow-[0_10px_20px_-6px_rgba(37,99,235,0.45)]'
+                        : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/80'
+                    }`}
+                  >
+                    <Icon className={`w-[18px] h-[18px] shrink-0 ${isActive ? 'text-white' : 'text-slate-400'}`} />
+                    <span className="truncate">{item.title}</span>
+                  </button>
+                );
+              })}
+            </div>
           </nav>
         </div>
 
@@ -243,7 +289,7 @@ export default function App() {
 
       {/* Main Luminous Content Canvas */}
       <div className="flex-1 min-w-0 flex flex-col">
-        {/* Open, Airy Top Bar */}
+        {/* Clean Top Bar */}
         <header className="no-print sticky top-0 z-30 bg-[#F3F6FA]/85 backdrop-blur-md px-5 md:px-10 py-5 flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-3 min-w-0">
             <button
@@ -262,7 +308,6 @@ export default function App() {
           </div>
 
           <div className="flex items-center gap-3 shrink-0">
-            <ModeSwitcher mode={mode} onChange={handleModeChange} />
             <button
               type="button"
               onClick={() => window.print()}
@@ -277,7 +322,7 @@ export default function App() {
         <main className="flex-1 px-5 md:px-10 pb-10 max-w-[1440px] w-full mx-auto">
           <AnimatePresence mode="wait">
             <motion.div
-              key={`${mode}-${activeConfig.id}`}
+              key={activeConfig.id}
               initial={{ opacity: 0, y: 8 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -4 }}
@@ -291,6 +336,10 @@ export default function App() {
                     setPreselectedReserveBook(book);
                     setActiveModule('reservations');
                   }}
+                  onQuickLoan={(book) => {
+                    setLoanPrefill({ kind: 'book', book });
+                    setActiveModule('loans');
+                  }}
                 />
               )}
               {activeConfig.id === 'reservations' && (
@@ -298,19 +347,36 @@ export default function App() {
                   currentUser={currentUser}
                   preselectedBook={preselectedReserveBook}
                   onClearPreselected={() => setPreselectedReserveBook(null)}
+                  onIssueLoan={(reservation) => {
+                    setLoanPrefill({ kind: 'reservation', reservation });
+                    setActiveModule('loans');
+                  }}
                 />
               )}
               {activeConfig.id === 'visitors' && <VisitorsModule currentUser={currentUser} />}
               {activeConfig.id === 'employees' && <EmployeesModule currentUser={currentUser} />}
               {activeConfig.id === 'shifts' && <ShiftsModule currentUser={currentUser} />}
 
-              {/* Extended Modules (Awaiting next development phase) */}
-              {mode === 'recommended' && activeConfig.group === 'extended' && (
-                <UnderDevelopmentView
-                  module={activeConfig}
-                  onGoDashboard={() => setActiveModule('dashboard')}
-                  onSwitchToProfessor={() => handleModeChange('professor')}
+              {activeConfig.id === 'loans' && (
+                <LoansModule prefill={loanPrefill} onClearPrefill={() => setLoanPrefill(null)} />
+              )}
+
+              {activeConfig.id === 'members' && (
+                <MembersModule
+                  currentUser={currentUser}
+                  onQuickLoan={(member) => {
+                    setLoanPrefill({ kind: 'member', member });
+                    setActiveModule('loans');
+                  }}
                 />
+              )}
+
+              {activeConfig.id === 'fines' && <FinesModule currentUser={currentUser} />}
+
+              {activeConfig.id === 'reports' && <ReportsModule />}
+
+              {activeConfig.id === 'settings' && (
+                <SettingsModule currentUser={currentUser} onSessionRefresh={setCurrentUser} />
               )}
             </motion.div>
           </AnimatePresence>

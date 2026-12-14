@@ -1,4 +1,4 @@
-import type { AppMode, ModuleId } from '../types/library.ts';
+import type { ModuleId } from '../types/library.ts';
 
 export interface ModuleConfig {
   id: ModuleId;
@@ -109,10 +109,3 @@ export const MODULE_REGISTRY: ModuleConfig[] = [
     description: 'تهیه نسخه پشتیبان SQLite، گزارش سوابق فعالیت و قوانین سیستم',
   },
 ];
-
-export function getVisibleModules(mode: AppMode): ModuleConfig[] {
-  if (mode === 'professor') {
-    return MODULE_REGISTRY.filter((m) => m.group === 'core');
-  }
-  return MODULE_REGISTRY;
-}

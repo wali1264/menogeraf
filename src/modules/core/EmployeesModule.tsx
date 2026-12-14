@@ -3,8 +3,10 @@ import { Edit3, KeyRound, Search, Trash2, UserCheck, UserPlus, Users } from 'luc
 import { ROLE_LABELS } from '../../config/modules.ts';
 import { apiFetch } from '../../services/api.ts';
 import type { Employee, SessionUser, UserRole } from '../../types/library.ts';
+import { formatShamsiDate, getLocalIsoDate, toEnDigits } from '../../utils/format.ts';
 import { ManagerMasterKeyBadge } from '../../components/auth/SecurityModal.tsx';
 import {
+  EmptyState,
   MiniStatCard,
   Modal,
   PersonAvatar,
@@ -17,10 +19,10 @@ const emptyEmpForm = {
   employee_code: '',
   full_name: '',
   position: '',
-  department: 'کتابخانه مرکزی',
+  department: '',
   phone: '',
   email: '',
-  hire_date: new Date().toISOString().slice(0, 10),
+  hire_date: '',
   role: 'librarian' as UserRole,
   username: '',
   password: '',
@@ -80,10 +82,7 @@ export function EmployeesModule({ currentUser }: { currentUser: SessionUser }) {
 
   function openCreate() {
     setEditing(null);
-    setForm({
-      ...emptyEmpForm,
-      employee_code: `GH-EMP-${105 + employees.length}`,
-    });
+    setForm({ ...emptyEmpForm });
     setFormError('');
     setModalOpen(true);
   }
@@ -96,8 +95,8 @@ export function EmployeesModule({ currentUser }: { currentUser: SessionUser }) {
       position: emp.position,
       department: emp.department,
       phone: emp.phone,
-      email: emp.email,
-      hire_date: emp.hire_date,
+      email: emp.email || '',
+      hire_date: emp.hire_date || getLocalIsoDate(),
       role: emp.role,
       username: emp.username || '',
       password: '',
@@ -110,6 +109,12 @@ export function EmployeesModule({ currentUser }: { currentUser: SessionUser }) {
   async function handleSave(e: React.FormEvent) {
     e.preventDefault();
     setFormError('');
+
+    if (!form.username.trim() && form.password.trim()) {
+      setFormError('برای تنظیم رمز عبور، وارد کردن نام کاربری الزامی است.');
+      return;
+    }
+
     setSaving(true);
     try {
       if (editing) {
@@ -159,7 +164,7 @@ export function EmployeesModule({ currentUser }: { currentUser: SessionUser }) {
           <input
             type="text"
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            onChange={(e) => setSearch(toEnDigits(e.target.value))}
             placeholder="جست‌وجوی سریع نام، کد پرسنلی یا وظیفه..."
             className="w-full pr-10 pl-4 py-2.5 text-sm bg-slate-50/80 border border-slate-200/80 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600 transition-all"
           />
@@ -189,6 +194,13 @@ export function EmployeesModule({ currentUser }: { currentUser: SessionUser }) {
 
       {loading ? (
         <div className="h-64 bg-white/80 border border-slate-200/70 rounded-2xl animate-pulse" />
+      ) : filteredEmployees.length === 0 ? (
+        <EmptyState
+          title="کارمندی با این مشخصات یافت نشد"
+          description="عبارت جست‌وجو را تغییر دهید یا از دکمه «ثبت کارمند» برای ایجاد پرونده پرسنلی جدید استفاده کنید."
+          actionLabel={isManager ? 'ثبت کارمند' : undefined}
+          onAction={isManager ? openCreate : undefined}
+        />
       ) : (
         <div className="card-3d overflow-hidden print-clean">
           <div className="overflow-x-auto">
@@ -234,9 +246,18 @@ export function EmployeesModule({ currentUser }: { currentUser: SessionUser }) {
                     </td>
                     <td className="py-4 px-5 text-xs">
                       {emp.username ? (
-                        <span className="font-mono-code font-bold text-slate-800">{emp.username}</span>
+                        <div>
+                          <span className="font-mono-code font-bold text-slate-800">{emp.username}</span>
+                          <div className="text-[11px] mt-0.5">
+                            {emp.has_password === 1 ? (
+                              <span className="text-emerald-600 font-semibold">آماده ورود</span>
+                            ) : (
+                              <span className="text-amber-600 font-semibold">نیاز به تعیین رمز</span>
+                            )}
+                          </div>
+                        </div>
                       ) : (
-                        <span className="text-slate-400">—</span>
+                        <span className="text-slate-400">بدون حساب</span>
                       )}
                     </td>
                     <td className="py-4 px-5">
@@ -297,7 +318,7 @@ export function EmployeesModule({ currentUser }: { currentUser: SessionUser }) {
                 required
                 dir="ltr"
                 value={form.employee_code}
-                onChange={(e) => setForm({ ...form, employee_code: e.target.value })}
+                onChange={(e) => setForm({ ...form, employee_code: toEnDigits(e.target.value) })}
                 className="w-full px-3.5 py-2.5 text-sm font-mono-code border border-slate-200 rounded-xl focus:outline-none focus:border-blue-600"
               />
             </div>
@@ -308,7 +329,7 @@ export function EmployeesModule({ currentUser }: { currentUser: SessionUser }) {
                 type="text"
                 required
                 value={form.full_name}
-                onChange={(e) => setForm({ ...form, full_name: e.target.value })}
+                onChange={(e) => setForm({ ...form, full_name: toEnDigits(e.target.value) })}
                 className="w-full px-3.5 py-2.5 text-sm border border-slate-200 rounded-xl focus:outline-none focus:border-blue-600"
               />
             </div>
@@ -319,7 +340,7 @@ export function EmployeesModule({ currentUser }: { currentUser: SessionUser }) {
                 type="text"
                 required
                 value={form.position}
-                onChange={(e) => setForm({ ...form, position: e.target.value })}
+                onChange={(e) => setForm({ ...form, position: toEnDigits(e.target.value) })}
                 className="w-full px-3.5 py-2.5 text-sm border border-slate-200 rounded-xl focus:outline-none focus:border-blue-600"
               />
             </div>
@@ -329,7 +350,8 @@ export function EmployeesModule({ currentUser }: { currentUser: SessionUser }) {
               <input
                 type="text"
                 value={form.department}
-                onChange={(e) => setForm({ ...form, department: e.target.value })}
+                onChange={(e) => setForm({ ...form, department: toEnDigits(e.target.value) })}
+                placeholder="مثلاً بخش امانت یا سالن مطالعه"
                 className="w-full px-3.5 py-2.5 text-sm border border-slate-200 rounded-xl focus:outline-none focus:border-blue-600"
               />
             </div>
@@ -340,9 +362,44 @@ export function EmployeesModule({ currentUser }: { currentUser: SessionUser }) {
                 type="text"
                 dir="ltr"
                 value={form.phone}
-                onChange={(e) => setForm({ ...form, phone: e.target.value })}
+                onChange={(e) => setForm({ ...form, phone: toEnDigits(e.target.value) })}
                 className="w-full px-3.5 py-2.5 text-sm font-mono-code border border-slate-200 rounded-xl focus:outline-none focus:border-blue-600"
               />
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1.5">ایمیل (اختیاری)</label>
+              <input
+                type="email"
+                dir="ltr"
+                value={form.email}
+                onChange={(e) => setForm({ ...form, email: toEnDigits(e.target.value) })}
+                placeholder="name@gharjistan.edu.af"
+                className="w-full px-3.5 py-2.5 text-sm font-mono-code border border-slate-200 rounded-xl focus:outline-none focus:border-blue-600"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                تاریخ شروع به کار {editing ? '*' : '(اختیاری)'}
+              </label>
+              <input
+                type="date"
+                required={Boolean(editing)}
+                dir="ltr"
+                value={form.hire_date}
+                onChange={(e) => setForm({ ...form, hire_date: e.target.value })}
+                className="w-full px-3.5 py-2.5 text-sm font-mono-code border border-slate-200 rounded-xl focus:outline-none focus:border-blue-600"
+              />
+              {form.hire_date ? (
+                <div className="text-[11px] font-semibold text-blue-600 mt-1 tabular-nums">
+                  معادل هجری شمسی: {formatShamsiDate(form.hire_date, true)}
+                </div>
+              ) : (
+                <div className="text-[11px] text-slate-400 mt-1">
+                  در صورت خالی گذاشتن، تاریخ امروز ثبت می‌شود.
+                </div>
+              )}
             </div>
 
             <div>
@@ -364,22 +421,27 @@ export function EmployeesModule({ currentUser }: { currentUser: SessionUser }) {
                 type="text"
                 dir="ltr"
                 value={form.username}
-                onChange={(e) => setForm({ ...form, username: e.target.value })}
-                placeholder="مثلاً: ahmad"
+                onChange={(e) => setForm({ ...form, username: toEnDigits(e.target.value) })}
+                placeholder="username"
                 className="w-full px-3.5 py-2.5 text-sm font-mono-code border border-slate-200 rounded-xl focus:outline-none focus:border-blue-600"
               />
+              {editing?.username && !form.username.trim() && (
+                <p className="text-[11px] font-semibold text-amber-700 mt-1">
+                  توجه: خالی گذاشتن نام کاربری، دسترسی ورود این همکار را حذف می‌کند.
+                </p>
+              )}
             </div>
 
             <div>
               <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                {editing ? 'رمز عبور جدید (اختیاری)' : 'رمز عبور حساب (حداقل ۶ کاراکتر)'}
+                {editing ? 'رمز عبور جدید (در صورت عدم تغییر خالی بگذارید)' : 'رمز عبور حساب (حداقل ۶ کاراکتر)'}
               </label>
               <input
                 type="password"
                 dir="ltr"
                 value={form.password}
-                onChange={(e) => setForm({ ...form, password: e.target.value })}
-                placeholder="••••••"
+                onChange={(e) => setForm({ ...form, password: toEnDigits(e.target.value) })}
+                placeholder={editing?.has_password === 1 ? 'بدون تغییر باقی می‌ماند' : '••••••'}
                 className="w-full px-3.5 py-2.5 text-sm font-mono-code border border-slate-200 rounded-xl focus:outline-none focus:border-blue-600"
               />
             </div>

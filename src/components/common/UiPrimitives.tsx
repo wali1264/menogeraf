@@ -220,7 +220,7 @@ export function EmptyState({
   onAction?: () => void;
 }) {
   return (
-    <div className="card-3d flex flex-col items-center justify-center py-14 px-6 text-center">
+    <div className="no-print card-3d flex flex-col items-center justify-center py-14 px-6 text-center">
       <p className="text-base font-bold text-slate-900">{title}</p>
       <p className="text-sm text-slate-500 mt-2 max-w-md leading-6">{description}</p>
       {actionLabel && onAction && (

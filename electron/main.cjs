@@ -26,6 +26,7 @@ async function bootDesktopApp() {
   process.env.NODE_ENV = 'production';
   process.env.LIBRARY_EMBEDDED_SERVER = '1';
   process.env.LIBRARY_DATA_DIR = path.join(app.getPath('userData'), 'data');
+  process.env.LIBRARY_TRIAL_ANCHOR_DIR = path.join(app.getPath('appData'), 'GharjistanLibrarySys');
   process.env.LIBRARY_DIST_DIR = path.join(__dirname, '..', 'dist');
 
   const serverBundlePath = path.join(__dirname, '..', 'dist-electron', 'server.cjs');
@@ -54,6 +55,7 @@ async function bootDesktopApp() {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
+      devTools: false,
     },
   });
 

@@ -1,8 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { CalendarClock, CalendarPlus, CheckCircle2, Clock, PlayCircle, Search, Trash2, UserX } from 'lucide-react';
+import { CalendarClock, CalendarPlus, CheckCircle2, Clock, Edit3, PlayCircle, Search, Trash2, UserX } from 'lucide-react';
 import { apiFetch } from '../../services/api.ts';
 import type { Employee, SessionUser, Shift } from '../../types/library.ts';
-import { formatShamsiDate, toFaDigits } from '../../utils/format.ts';
+import { formatShamsiDate, toEnDigits, toFaDigits } from '../../utils/format.ts';
 import {
   EmptyState,
   MiniStatCard,
@@ -22,13 +22,15 @@ export function ShiftsModule({ currentUser }: { currentUser: SessionUser }) {
   const [error, setError] = useState('');
 
   const [modalOpen, setModalOpen] = useState(false);
+  const [editingShift, setEditingShift] = useState<Shift | null>(null);
   const [form, setForm] = useState({
     employee_id: '',
-    shift_date: new Date().toISOString().slice(0, 10),
+    shift_date: '',
     shift_type: 'صبح' as Shift['shift_type'],
-    start_time: '08:00',
-    end_time: '13:00',
-    hall_name: 'سالن مطالعه عمومی',
+    start_time: '',
+    end_time: '',
+    hall_name: '',
+    status: 'برنامه‌ریزی‌شده' as Shift['status'],
     notes: '',
   });
   const [saving, setSaving] = useState(false);
@@ -45,7 +47,7 @@ export function ShiftsModule({ currentUser }: { currentUser: SessionUser }) {
         apiFetch<{ employees: Employee[] }>('/api/employees'),
       ]);
       setShifts(shiftRes.shifts);
-      setEmployees(empRes.employees.filter((e) => e.is_active === 1));
+      setEmployees(empRes.employees);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'خطا در بارگذاری جدول شیفت‌ها');
     } finally {
@@ -80,35 +82,67 @@ export function ShiftsModule({ currentUser }: { currentUser: SessionUser }) {
   }, [shifts, search, statusFilter]);
 
   function openNewShift() {
+    setEditingShift(null);
     setForm({
-      employee_id: employees[0] ? String(employees[0].id) : '',
-      shift_date: new Date().toISOString().slice(0, 10),
+      employee_id: '',
+      shift_date: '',
       shift_type: 'صبح',
-      start_time: '08:00',
-      end_time: '13:00',
-      hall_name: 'سالن مطالعه عمومی',
+      start_time: '',
+      end_time: '',
+      hall_name: '',
+      status: 'برنامه‌ریزی‌شده',
       notes: '',
     });
     setFormError('');
     setModalOpen(true);
   }
 
-  async function handleCreate(e: React.FormEvent) {
+  function openEditShift(shift: Shift) {
+    setEditingShift(shift);
+    setForm({
+      employee_id: String(shift.employee_id),
+      shift_date: shift.shift_date,
+      shift_type: shift.shift_type,
+      start_time: shift.start_time,
+      end_time: shift.end_time,
+      hall_name: shift.hall_name,
+      status: shift.status,
+      notes: shift.notes || '',
+    });
+    setFormError('');
+    setModalOpen(true);
+  }
+
+  async function handleSaveShift(e: React.FormEvent) {
     e.preventDefault();
     setFormError('');
+    if (form.start_time && form.end_time && form.start_time >= form.end_time) {
+      setFormError('ساعت پایان شیفت باید بعد از ساعت شروع آن باشد.');
+      return;
+    }
     setSaving(true);
     try {
-      await apiFetch('/api/shifts', {
-        method: 'POST',
-        body: JSON.stringify({
-          ...form,
-          employee_id: Number(form.employee_id),
-        }),
-      });
+      if (editingShift) {
+        await apiFetch(`/api/shifts/${editingShift.id}`, {
+          method: 'PUT',
+          body: JSON.stringify({
+            ...form,
+            employee_id: Number(form.employee_id),
+          }),
+        });
+      } else {
+        await apiFetch('/api/shifts', {
+          method: 'POST',
+          body: JSON.stringify({
+            ...form,
+            employee_id: Number(form.employee_id),
+          }),
+        });
+      }
       setModalOpen(false);
       await loadData();
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : 'خطا در ثبت شیفت کاری');
+      setFormError(err instanceof Error ? err.message : 'خطا در ذخیره شیفت کاری');
     } finally {
       setSaving(false);
     }
@@ -150,7 +184,10 @@ export function ShiftsModule({ currentUser }: { currentUser: SessionUser }) {
 
   return (
     <div className="space-y-5">
-      <PrintLetterhead reportTitle="برنامه زمان‌بندی شیفت‌های کاری پرسنل کتابخانه" />
+      <PrintLetterhead
+        reportTitle="برنامه زمان‌بندی شیفت‌های کاری پرسنل کتابخانه"
+        subtitle={`وضعیت: ${statusFilter} · تعداد شیفت‌ها: ${toFaDigits(filteredShifts.length)}`}
+      />
 
       {/* Clickable 3D Stat Cards */}
       <div className="no-print grid grid-cols-2 lg:grid-cols-4 gap-4">
@@ -195,7 +232,7 @@ export function ShiftsModule({ currentUser }: { currentUser: SessionUser }) {
           <input
             type="text"
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            onChange={(e) => setSearch(toEnDigits(e.target.value))}
             placeholder="جست‌وجوی سریع همکار، سالن یا نوبت کاری..."
             className="w-full pr-10 pl-4 py-2.5 text-sm bg-slate-50/80 border border-slate-200/80 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600 transition-all"
           />
@@ -313,14 +350,24 @@ export function ShiftsModule({ currentUser }: { currentUser: SessionUser }) {
                           </button>
                         )}
                         {isManager && (
-                          <button
-                            type="button"
-                            onClick={() => handleDelete(s.id)}
-                            title="حذف"
-                            className="p-2 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg cursor-pointer"
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => openEditShift(s)}
+                              title="ویرایش شیفت"
+                              className="p-2 text-slate-500 hover:text-blue-600 hover:bg-blue-50 rounded-lg cursor-pointer"
+                            >
+                              <Edit3 className="w-4 h-4" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDelete(s.id)}
+                              title="حذف"
+                              className="p-2 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg cursor-pointer"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          </>
                         )}
                       </div>
                     </td>
@@ -332,8 +379,12 @@ export function ShiftsModule({ currentUser }: { currentUser: SessionUser }) {
         </div>
       )}
 
-      <Modal open={modalOpen} title="برنامه‌ریزی شیفت کاری" onClose={() => setModalOpen(false)}>
-        <form onSubmit={handleCreate} className="space-y-4">
+      <Modal
+        open={modalOpen}
+        title={editingShift ? `ویرایش شیفت کاری: ${editingShift.employee_name}` : 'برنامه‌ریزی شیفت کاری'}
+        onClose={() => setModalOpen(false)}
+      >
+        <form onSubmit={handleSaveShift} className="space-y-4">
           {formError && (
             <div className="p-3 text-xs font-medium text-rose-800 bg-rose-50 border border-rose-200 rounded-xl">
               {formError}
@@ -349,11 +400,15 @@ export function ShiftsModule({ currentUser }: { currentUser: SessionUser }) {
                 onChange={(e) => setForm({ ...form, employee_id: e.target.value })}
                 className="w-full px-3.5 py-2.5 text-sm border border-slate-200 rounded-xl focus:outline-none focus:border-blue-600"
               >
-                {employees.map((e) => (
-                  <option key={e.id} value={e.id}>
-                    {e.full_name} — {e.position}
-                  </option>
-                ))}
+                <option value="">کارمند مسئول را انتخاب کنید...</option>
+                {employees
+                  .filter((e) => e.is_active === 1 || (editingShift !== null && e.id === editingShift.employee_id))
+                  .map((e) => (
+                    <option key={e.id} value={e.id}>
+                      {e.full_name} — {e.position}
+                      {e.is_active !== 1 ? ' (غیرفعال)' : ''}
+                    </option>
+                  ))}
               </select>
             </div>
 
@@ -364,7 +419,7 @@ export function ShiftsModule({ currentUser }: { currentUser: SessionUser }) {
                 required
                 dir="ltr"
                 value={form.shift_date}
-                onChange={(e) => setForm({ ...form, shift_date: e.target.value })}
+                onChange={(e) => setForm({ ...form, shift_date: toEnDigits(e.target.value) })}
                 className="w-full px-3.5 py-2.5 text-sm font-mono-code border border-slate-200 rounded-xl focus:outline-none focus:border-blue-600"
               />
               {form.shift_date && (
@@ -394,7 +449,7 @@ export function ShiftsModule({ currentUser }: { currentUser: SessionUser }) {
                 required
                 dir="ltr"
                 value={form.start_time}
-                onChange={(e) => setForm({ ...form, start_time: e.target.value })}
+                onChange={(e) => setForm({ ...form, start_time: toEnDigits(e.target.value) })}
                 className="w-full px-3.5 py-2.5 text-sm font-mono-code border border-slate-200 rounded-xl focus:outline-none focus:border-blue-600"
               />
             </div>
@@ -406,7 +461,7 @@ export function ShiftsModule({ currentUser }: { currentUser: SessionUser }) {
                 required
                 dir="ltr"
                 value={form.end_time}
-                onChange={(e) => setForm({ ...form, end_time: e.target.value })}
+                onChange={(e) => setForm({ ...form, end_time: toEnDigits(e.target.value) })}
                 className="w-full px-3.5 py-2.5 text-sm font-mono-code border border-slate-200 rounded-xl focus:outline-none focus:border-blue-600"
               />
             </div>
@@ -416,17 +471,34 @@ export function ShiftsModule({ currentUser }: { currentUser: SessionUser }) {
               <input
                 type="text"
                 value={form.hall_name}
-                onChange={(e) => setForm({ ...form, hall_name: e.target.value })}
+                onChange={(e) => setForm({ ...form, hall_name: toEnDigits(e.target.value) })}
+                placeholder="مثلاً سالن مطالعه عمومی"
                 className="w-full px-3.5 py-2.5 text-sm border border-slate-200 rounded-xl focus:outline-none focus:border-blue-600"
               />
             </div>
+
+            {editingShift && (
+              <div className="md:col-span-2">
+                <label className="block text-xs font-bold text-slate-700 mb-1.5">وضعیت شیفت</label>
+                <select
+                  value={form.status}
+                  onChange={(e) => setForm({ ...form, status: e.target.value as Shift['status'] })}
+                  className="w-full px-3.5 py-2.5 text-sm border border-slate-200 rounded-xl focus:outline-none focus:border-blue-600"
+                >
+                  <option value="برنامه‌ریزی‌شده">برنامه‌ریزی‌شده</option>
+                  <option value="در حال اجرا">در حال اجرا</option>
+                  <option value="تکمیل‌شده">تکمیل‌شده</option>
+                  <option value="غایب">غایب</option>
+                </select>
+              </div>
+            )}
 
             <div className="md:col-span-2">
               <label className="block text-xs font-bold text-slate-700 mb-1.5">یادداشت</label>
               <input
                 type="text"
                 value={form.notes}
-                onChange={(e) => setForm({ ...form, notes: e.target.value })}
+                onChange={(e) => setForm({ ...form, notes: toEnDigits(e.target.value) })}
                 className="w-full px-3.5 py-2.5 text-sm border border-slate-200 rounded-xl focus:outline-none focus:border-blue-600"
               />
             </div>
@@ -445,7 +517,7 @@ export function ShiftsModule({ currentUser }: { currentUser: SessionUser }) {
               disabled={saving}
               className="px-5 py-2.5 text-xs font-bold rounded-xl btn-3d-primary disabled:opacity-60 cursor-pointer"
             >
-              {saving ? 'در حال ثبت...' : 'ثبت شیفت'}
+              {saving ? 'در حال ذخیره...' : editingShift ? 'ذخیره تغییرات' : 'ثبت شیفت'}
             </button>
           </div>
         </form>

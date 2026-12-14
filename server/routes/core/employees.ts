@@ -3,6 +3,9 @@ import { db } from '../../db/connection.ts';
 import { hashPassword, recordAudit, requireAuth, requireRole, type AuthenticatedRequest } from '../../security/auth.ts';
 import {
   cleanString,
+  getLocalDateTime,
+  getLocalIsoDate,
+  isValidIsoDate,
   parseEnum,
   parsePositiveInt,
   requireNonEmptyString,
@@ -33,7 +36,10 @@ employeesRouter.post('/', requireAuth, requireRole('manager'), (req: Authenticat
     const department = cleanString(req.body?.department, 100) || 'کتابخانه مرکزی';
     const phone = cleanString(req.body?.phone, 30);
     const email = cleanString(req.body?.email, 120);
-    const hireDate = requireNonEmptyString(req.body?.hire_date || new Date().toISOString().slice(0, 10), 'تاریخ شروع به کار', 20);
+    const hireDate = requireNonEmptyString(req.body?.hire_date || getLocalIsoDate(), 'تاریخ شروع به کار', 20);
+    if (!isValidIsoDate(hireDate)) {
+      throw new ValidationError('فرمت تاریخ شروع به کار معتبر نیست.');
+    }
     const role = parseEnum(req.body?.role || 'librarian', ROLES, 'سطح دسترسی');
     const rawUsername = cleanString(req.body?.username, 50).toLowerCase();
     const rawPassword = cleanString(req.body?.password, 128);
@@ -45,6 +51,10 @@ employeesRouter.post('/', requireAuth, requireRole('manager'), (req: Authenticat
 
     let username: string | null = null;
     let passwordHash: string | null = null;
+
+    if (!rawUsername && rawPassword) {
+      throw new ValidationError('برای تنظیم رمز عبور کارمند، وارد کردن نام کاربری الزامی است.');
+    }
 
     if (rawUsername) {
       const existingUser = db.prepare('SELECT id FROM employees WHERE lower(username) = ?').get(rawUsername);
@@ -60,14 +70,28 @@ employeesRouter.post('/', requireAuth, requireRole('manager'), (req: Authenticat
 
     const result = db
       .prepare(
-        `INSERT INTO employees (employee_code, full_name, position, department, phone, email, hire_date, role, username, password_hash, is_active)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`
+        `INSERT INTO employees (employee_code, full_name, position, department, phone, email, hire_date, role, username, password_hash, is_active, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`
       )
-      .run(employeeCode, fullName, position, department, phone, email, hireDate, role, username, passwordHash);
+      .run(
+        employeeCode,
+        fullName,
+        position,
+        department,
+        phone,
+        email,
+        hireDate,
+        role,
+        username,
+        passwordHash,
+        getLocalDateTime()
+      );
 
     const created = db
       .prepare(
-        'SELECT id, employee_code, full_name, position, department, phone, email, hire_date, role, username, is_active, created_at FROM employees WHERE id = ?'
+        `SELECT id, employee_code, full_name, position, department, phone, email, hire_date, role, username, is_active, created_at,
+                CASE WHEN password_hash IS NOT NULL AND password_hash != '' THEN 1 ELSE 0 END AS has_password
+         FROM employees WHERE id = ?`
       )
       .get(result.lastInsertRowid);
 
@@ -86,7 +110,7 @@ employeesRouter.put('/:id', requireAuth, requireRole('manager'), (req: Authentic
   try {
     const id = parsePositiveInt(req.params.id, 'شناسه کارمند', 1);
     const existing = db.prepare('SELECT * FROM employees WHERE id = ?').get(id) as
-      | { id: number; username: string | null; password_hash: string | null }
+      | { id: number; role: string; is_active: number; username: string | null; password_hash: string | null }
       | undefined;
 
     if (!existing) {
@@ -101,11 +125,26 @@ employeesRouter.put('/:id', requireAuth, requireRole('manager'), (req: Authentic
     const phone = cleanString(req.body?.phone, 30);
     const email = cleanString(req.body?.email, 120);
     const hireDate = requireNonEmptyString(req.body?.hire_date, 'تاریخ شروع به کار', 20);
+    if (!isValidIsoDate(hireDate)) {
+      throw new ValidationError('فرمت تاریخ شروع به کار معتبر نیست.');
+    }
     const role = parseEnum(req.body?.role, ROLES, 'سطح دسترسی');
     const isActive = req.body?.is_active === false || req.body?.is_active === 0 ? 0 : 1;
 
     if (req.user?.id === id && isActive === 0) {
       throw new ValidationError('شما نمی‌توانید حساب فعال خودتان را غیرفعال کنید.');
+    }
+    if (req.user?.id === id && role !== 'manager') {
+      throw new ValidationError('شما نمی‌توانید سطح دسترسی مدیریت خودتان را کاهش دهید.');
+    }
+
+    if (existing.role === 'manager' && (role !== 'manager' || isActive === 0)) {
+      const otherManagers = db
+        .prepare("SELECT COUNT(*) AS cnt FROM employees WHERE role = 'manager' AND is_active = 1 AND id != ?")
+        .get(id) as { cnt: number };
+      if (Number(otherManagers.cnt) === 0) {
+        throw new ValidationError('حداقل یک مدیر فعال باید در سیستم باقی بماند.');
+      }
     }
 
     const dupCode = db.prepare('SELECT id FROM employees WHERE employee_code = ? AND id != ?').get(employeeCode, id);
@@ -115,6 +154,9 @@ employeesRouter.put('/:id', requireAuth, requireRole('manager'), (req: Authentic
 
     const rawUsername = cleanString(req.body?.username, 50).toLowerCase();
     const rawPassword = cleanString(req.body?.password, 128);
+    if (!rawUsername && rawPassword) {
+      throw new ValidationError('برای تنظیم رمز عبور کارمند، وارد کردن نام کاربری الزامی است.');
+    }
     let username: string | null = rawUsername || null;
     let passwordHash = existing.password_hash;
 
@@ -173,6 +215,17 @@ employeesRouter.delete('/:id', requireAuth, requireRole('manager'), (req: Authen
       res.status(404).json({ error: 'کارمند مورد نظر یافت نشد.' });
       return;
     }
+
+    const shiftsCnt = Number(
+      (db.prepare('SELECT COUNT(*) AS cnt FROM shifts WHERE employee_id = ?').get(id) as { cnt: number }).cnt
+    );
+    if (shiftsCnt > 0) {
+      res.status(409).json({
+        error: 'این کارمند دارای سابقه شیفت کاری در سیستم است؛ به‌جای حذف، می‌توانید حساب او را غیرفعال کنید.',
+      });
+      return;
+    }
+
     db.prepare('DELETE FROM employees WHERE id = ?').run(id);
     recordAudit(req.user, 'حذف کارمند', 'employee', id, `حذف پرونده «${existing.full_name}»`);
     res.json({ success: true });

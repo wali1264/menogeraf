@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
+  ArrowRightLeft,
   Barcode,
   BookCheck,
   BookCopy,
@@ -14,7 +15,7 @@ import {
 import { FACULTIES } from '../../config/modules.ts';
 import { apiFetch } from '../../services/api.ts';
 import type { Book, SessionUser } from '../../types/library.ts';
-import { formatFaNumber, toFaDigits } from '../../utils/format.ts';
+import { formatFaNumber, sanitizeNumericInput, toEnDigits, toFaDigits } from '../../utils/format.ts';
 import {
   BarcodeGraphic,
   EmptyState,
@@ -31,22 +32,24 @@ const emptyBookForm = {
   title: '',
   author: '',
   publisher: '',
-  publish_year: 2024,
+  publish_year: '',
   faculty: FACULTIES[0] as string,
   category: 'مرجع درسی',
   language: 'فارسی / دری',
   shelf_location: '',
-  total_copies: 2,
-  available_copies: 2,
+  total_copies: '',
+  available_copies: '',
   description: '',
 };
 
 export function BooksModule({
   currentUser,
   onQuickReserve,
+  onQuickLoan,
 }: {
   currentUser: SessionUser;
   onQuickReserve: (book: Book) => void;
+  onQuickLoan: (book: Book) => void;
 }) {
   const [books, setBooks] = useState<Book[]>([]);
   const [loading, setLoading] = useState(true);
@@ -107,8 +110,7 @@ export function BooksModule({
 
   function openCreateModal() {
     setEditingBook(null);
-    const nextCode = `GHU-${10001 + books.length + Math.floor(Math.random() * 90)}`;
-    setForm({ ...emptyBookForm, barcode: nextCode });
+    setForm({ ...emptyBookForm });
     setFormError('');
     setModalOpen(true);
   }
@@ -121,13 +123,13 @@ export function BooksModule({
       title: book.title,
       author: book.author,
       publisher: book.publisher,
-      publish_year: book.publish_year,
+      publish_year: book.publish_year > 0 ? String(book.publish_year) : '',
       faculty: book.faculty,
       category: book.category,
       language: book.language,
       shelf_location: book.shelf_location,
-      total_copies: book.total_copies,
-      available_copies: book.available_copies,
+      total_copies: String(book.total_copies),
+      available_copies: String(book.available_copies),
       description: book.description,
     });
     setFormError('');
@@ -137,22 +139,41 @@ export function BooksModule({
   async function handleSave(e: React.FormEvent) {
     e.preventDefault();
     setFormError('');
-    if (form.available_copies > form.total_copies) {
+
+    const totalCopies = Number(form.total_copies);
+    const availableCopies = form.available_copies === '' ? NaN : Number(form.available_copies);
+
+    if (!form.total_copies || !Number.isInteger(totalCopies) || totalCopies < 1) {
+      setFormError('تعداد کل نسخه‌ها باید حداقل ۱ باشد.');
+      return;
+    }
+    if (!Number.isInteger(availableCopies) || availableCopies < 0) {
+      setFormError('تعداد نسخه‌های موجود در قفسه را وارد کنید.');
+      return;
+    }
+    if (availableCopies > totalCopies) {
       setFormError('تعداد نسخه‌های موجود نمی‌تواند از تعداد کل نسخه‌ها بیشتر باشد.');
       return;
     }
+
+    const payload = {
+      ...form,
+      publish_year: form.publish_year ? Number(form.publish_year) : 0,
+      total_copies: totalCopies,
+      available_copies: availableCopies,
+    };
 
     setSaving(true);
     try {
       if (editingBook) {
         await apiFetch(`/api/books/${editingBook.id}`, {
           method: 'PUT',
-          body: JSON.stringify(form),
+          body: JSON.stringify(payload),
         });
       } else {
         await apiFetch('/api/books', {
           method: 'POST',
-          body: JSON.stringify(form),
+          body: JSON.stringify(payload),
         });
       }
       setModalOpen(false);
@@ -175,10 +196,25 @@ export function BooksModule({
 
   return (
     <div className="space-y-5">
-      <PrintLetterhead
-        reportTitle="فهرست رسمی مخزن کتب کتابخانه مرکزی"
-        subtitle={`پوهنځی: ${facultyFilter} · تعداد عناوین: ${toFaDigits(filteredBooks.length)}`}
-      />
+      <div className={barcodeBook ? 'no-print' : ''}>
+        <PrintLetterhead
+          reportTitle="فهرست رسمی مخزن کتب کتابخانه مرکزی"
+          subtitle={`پوهنځی: ${facultyFilter} · تعداد عناوین: ${toFaDigits(filteredBooks.length)}`}
+        />
+      </div>
+
+      {/* Dedicated Print Layout for Single Book Barcode Label */}
+      {barcodeBook && (
+        <div className="hidden print:flex flex-col items-center justify-center text-center p-8 border-2 border-slate-800 rounded-2xl max-w-md mx-auto mt-10 space-y-4">
+          <div className="text-xs font-bold text-slate-600">کتابخانه مرکزی پوهنتون غرجستان</div>
+          <div className="text-lg font-extrabold text-slate-900">{barcodeBook.title}</div>
+          <div className="text-xs text-slate-600">{barcodeBook.author}</div>
+          <BarcodeGraphic code={barcodeBook.barcode} />
+          <div className="text-xs font-semibold text-slate-700 pt-2 border-t border-slate-300 w-full">
+            قفسه: {barcodeBook.shelf_location || '—'} · پوهنځی: {barcodeBook.faculty}
+          </div>
+        </div>
+      )}
 
       {/* Clickable 3D Stat Cards */}
       <div className="no-print grid grid-cols-2 lg:grid-cols-4 gap-4">
@@ -222,7 +258,7 @@ export function BooksModule({
             <input
               type="text"
               value={search}
-              onChange={(e) => setSearch(e.target.value)}
+              onChange={(e) => setSearch(toEnDigits(e.target.value))}
               placeholder="جست‌وجوی آنی عنوان، نویسنده، ISBN یا اسکن بارکد..."
               className="w-full pr-10 pl-4 py-2.5 text-sm bg-slate-50/80 border border-slate-200/80 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600 transition-all"
             />
@@ -271,7 +307,7 @@ export function BooksModule({
           onAction={openCreateModal}
         />
       ) : (
-        <div className="card-3d overflow-hidden print-clean">
+        <div className={`card-3d overflow-hidden print-clean ${barcodeBook ? 'no-print' : ''}`}>
           <div className="overflow-x-auto">
             <table className="w-full text-right text-sm">
               <thead>
@@ -308,6 +344,11 @@ export function BooksModule({
                         {formatFaNumber(book.available_copies)}
                       </span>{' '}
                       / {formatFaNumber(book.total_copies)}
+                      {(book.ready_reservations_count ?? 0) > 0 && (
+                        <div className="text-[11px] font-semibold text-amber-700 mt-0.5">
+                          {toFaDigits(book.ready_reservations_count ?? 0)} رزرو آماده
+                        </div>
+                      )}
                     </td>
                     <td className="py-4 px-5 align-top">
                       <StatusIndicator
@@ -317,6 +358,25 @@ export function BooksModule({
                     </td>
                     <td className="no-print py-4 px-5 align-top">
                       <div className="flex items-center justify-end gap-1.5">
+                        {book.available_copies > 0 && (() => {
+                          const freeUnreserved = Math.max(0, book.available_copies - (book.ready_reservations_count ?? 0));
+                          return (
+                            <button
+                              type="button"
+                              onClick={() => onQuickLoan(book)}
+                              disabled={freeUnreserved <= 0}
+                              title={
+                                freeUnreserved <= 0
+                                  ? 'تمام نسخه‌های موجود برای رزروهای آماده تحویل کنار گذاشته شده است'
+                                  : 'ثبت امانت مستقیم'
+                              }
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-blue-700 bg-blue-50 border border-blue-200/80 rounded-lg hover:bg-blue-100 disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer"
+                            >
+                              <ArrowRightLeft className="w-3.5 h-3.5" />
+                              <span>امانت</span>
+                            </button>
+                          );
+                        })()}
                         <button
                           type="button"
                           onClick={() => onQuickReserve(book)}
@@ -382,7 +442,7 @@ export function BooksModule({
                 type="text"
                 required
                 value={form.title}
-                onChange={(e) => setForm({ ...form, title: e.target.value })}
+                onChange={(e) => setForm({ ...form, title: toEnDigits(e.target.value) })}
                 className="w-full px-3.5 py-2.5 text-sm border border-slate-200 rounded-xl focus:outline-none focus:border-blue-600"
               />
             </div>
@@ -393,7 +453,7 @@ export function BooksModule({
                 type="text"
                 required
                 value={form.author}
-                onChange={(e) => setForm({ ...form, author: e.target.value })}
+                onChange={(e) => setForm({ ...form, author: toEnDigits(e.target.value) })}
                 className="w-full px-3.5 py-2.5 text-sm border border-slate-200 rounded-xl focus:outline-none focus:border-blue-600"
               />
             </div>
@@ -420,7 +480,8 @@ export function BooksModule({
                 required
                 dir="ltr"
                 value={form.barcode}
-                onChange={(e) => setForm({ ...form, barcode: e.target.value })}
+                onChange={(e) => setForm({ ...form, barcode: toEnDigits(e.target.value).toUpperCase() })}
+                placeholder="کد بارکد کتاب"
                 className="w-full px-3.5 py-2.5 text-sm font-mono-code border border-slate-200 rounded-xl focus:outline-none focus:border-blue-600"
               />
             </div>
@@ -432,8 +493,8 @@ export function BooksModule({
                 required
                 dir="ltr"
                 value={form.isbn}
-                onChange={(e) => setForm({ ...form, isbn: e.target.value })}
-                placeholder="978-..."
+                onChange={(e) => setForm({ ...form, isbn: toEnDigits(e.target.value) })}
+                placeholder="شماره استاندارد کتاب"
                 className="w-full px-3.5 py-2.5 text-sm font-mono-code border border-slate-200 rounded-xl focus:outline-none focus:border-blue-600"
               />
             </div>
@@ -443,7 +504,7 @@ export function BooksModule({
               <input
                 type="text"
                 value={form.publisher}
-                onChange={(e) => setForm({ ...form, publisher: e.target.value })}
+                onChange={(e) => setForm({ ...form, publisher: toEnDigits(e.target.value) })}
                 className="w-full px-3.5 py-2.5 text-sm border border-slate-200 rounded-xl focus:outline-none focus:border-blue-600"
               />
             </div>
@@ -453,8 +514,8 @@ export function BooksModule({
               <input
                 type="text"
                 value={form.shelf_location}
-                onChange={(e) => setForm({ ...form, shelf_location: e.target.value })}
-                placeholder="ردیف A-03"
+                onChange={(e) => setForm({ ...form, shelf_location: toEnDigits(e.target.value) })}
+                placeholder="شماره ردیف یا قفسه"
                 className="w-full px-3.5 py-2.5 text-sm border border-slate-200 rounded-xl focus:outline-none focus:border-blue-600"
               />
             </div>
@@ -462,33 +523,38 @@ export function BooksModule({
             <div>
               <label className="block text-xs font-bold text-slate-700 mb-1.5">تعداد کل *</label>
               <input
-                type="number"
-                min={1}
-                max={500}
+                type="text"
+                inputMode="numeric"
+                dir="ltr"
                 required
                 value={form.total_copies}
                 onChange={(e) => {
-                  const total = Number(e.target.value);
+                  const raw = sanitizeNumericInput(e.target.value);
                   setForm({
                     ...form,
-                    total_copies: total,
-                    available_copies: Math.min(form.available_copies, total),
+                    total_copies: raw,
+                    available_copies:
+                      raw !== '' && form.available_copies !== '' && Number(form.available_copies) > Number(raw)
+                        ? raw
+                        : form.available_copies,
                   });
                 }}
-                className="w-full px-3.5 py-2.5 text-sm tabular-nums border border-slate-200 rounded-xl focus:outline-none focus:border-blue-600"
+                placeholder="تعداد کل جلد"
+                className="w-full px-3.5 py-2.5 text-sm font-mono-code tabular-nums border border-slate-200 rounded-xl focus:outline-none focus:border-blue-600"
               />
             </div>
 
             <div>
               <label className="block text-xs font-bold text-slate-700 mb-1.5">موجود در قفسه *</label>
               <input
-                type="number"
-                min={0}
-                max={form.total_copies}
+                type="text"
+                inputMode="numeric"
+                dir="ltr"
                 required
                 value={form.available_copies}
-                onChange={(e) => setForm({ ...form, available_copies: Number(e.target.value) })}
-                className="w-full px-3.5 py-2.5 text-sm tabular-nums border border-slate-200 rounded-xl focus:outline-none focus:border-blue-600"
+                onChange={(e) => setForm({ ...form, available_copies: sanitizeNumericInput(e.target.value) })}
+                placeholder="تعداد موجود"
+                className="w-full px-3.5 py-2.5 text-sm font-mono-code tabular-nums border border-slate-200 rounded-xl focus:outline-none focus:border-blue-600"
               />
             </div>
 
@@ -509,12 +575,13 @@ export function BooksModule({
             <div>
               <label className="block text-xs font-bold text-slate-700 mb-1.5">سال نشر</label>
               <input
-                type="number"
-                min={1300}
-                max={2100}
+                type="text"
+                inputMode="numeric"
+                dir="ltr"
                 value={form.publish_year}
-                onChange={(e) => setForm({ ...form, publish_year: Number(e.target.value) })}
-                className="w-full px-3.5 py-2.5 text-sm tabular-nums border border-slate-200 rounded-xl focus:outline-none focus:border-blue-600"
+                onChange={(e) => setForm({ ...form, publish_year: sanitizeNumericInput(e.target.value) })}
+                placeholder="مثلاً 1404"
+                className="w-full px-3.5 py-2.5 text-sm font-mono-code tabular-nums border border-slate-200 rounded-xl focus:outline-none focus:border-blue-600"
               />
             </div>
 
@@ -523,7 +590,7 @@ export function BooksModule({
               <textarea
                 rows={2}
                 value={form.description}
-                onChange={(e) => setForm({ ...form, description: e.target.value })}
+                onChange={(e) => setForm({ ...form, description: toEnDigits(e.target.value) })}
                 className="w-full px-3.5 py-2.5 text-sm border border-slate-200 rounded-xl focus:outline-none focus:border-blue-600"
               />
             </div>

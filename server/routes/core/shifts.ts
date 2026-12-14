@@ -3,6 +3,9 @@ import { db } from '../../db/connection.ts';
 import { recordAudit, requireAuth, requireRole, type AuthenticatedRequest } from '../../security/auth.ts';
 import {
   cleanString,
+  getLocalDateTime,
+  isValidIsoDate,
+  isValidTimeHHMM,
   parseEnum,
   parsePositiveInt,
   requireNonEmptyString,
@@ -13,6 +16,39 @@ export const shiftsRouter = Router();
 
 const SHIFT_TYPES = ['صبح', 'بعدازظهر', 'عصر/اضافی'] as const;
 const SHIFT_STATUSES = ['برنامه‌ریزی‌شده', 'در حال اجرا', 'تکمیل‌شده', 'غایب'] as const;
+
+function assertNoShiftOverlap(
+  employeeId: number,
+  shiftDate: string,
+  startTime: string,
+  endTime: string,
+  status: string,
+  excludeShiftId?: number
+): void {
+  if (status === 'غایب') return;
+  let sql = `
+    SELECT id, shift_type, start_time, end_time
+    FROM shifts
+    WHERE employee_id = ?
+      AND shift_date = ?
+      AND status != 'غایب'
+      AND start_time < ?
+      AND end_time > ?
+  `;
+  const params: unknown[] = [employeeId, shiftDate, endTime, startTime];
+  if (excludeShiftId !== undefined) {
+    sql += ' AND id != ?';
+    params.push(excludeShiftId);
+  }
+  const conflict = db.prepare(sql).get(...params) as
+    | { id: number; shift_type: string; start_time: string; end_time: string }
+    | undefined;
+  if (conflict) {
+    throw new ValidationError(
+      `تداخل زمانی شیفت: این همکار در تاریخ انتخاب‌شده یک شیفت «${conflict.shift_type}» از ساعت ${conflict.start_time} تا ${conflict.end_time} دارد.`
+    );
+  }
+}
 
 shiftsRouter.get('/', requireAuth, (req, res) => {
   const date = cleanString(req.query.date, 20);
@@ -51,19 +87,30 @@ shiftsRouter.post('/', requireAuth, requireRole('manager'), (req: AuthenticatedR
     }
 
     const shiftDate = requireNonEmptyString(req.body?.shift_date, 'تاریخ شیفت', 20);
+    if (!isValidIsoDate(shiftDate)) {
+      throw new ValidationError('فرمت تاریخ شیفت معتبر نیست.');
+    }
     const shiftType = parseEnum(req.body?.shift_type, SHIFT_TYPES, 'نوع شیفت');
     const startTime = requireNonEmptyString(req.body?.start_time, 'ساعت شروع', 10);
     const endTime = requireNonEmptyString(req.body?.end_time, 'ساعت پایان', 10);
+    if (!isValidTimeHHMM(startTime) || !isValidTimeHHMM(endTime)) {
+      throw new ValidationError('فرمت ساعت شروع و پایان باید به‌صورت HH:MM معتبر باشد.');
+    }
+    if (startTime >= endTime) {
+      throw new ValidationError('ساعت پایان شیفت باید بعد از ساعت شروع آن باشد.');
+    }
     const hallName = cleanString(req.body?.hall_name, 100) || 'سالن مطالعه عمومی';
     const status = parseEnum(req.body?.status || 'برنامه‌ریزی‌شده', SHIFT_STATUSES, 'وضعیت شیفت');
     const notes = cleanString(req.body?.notes, 400);
 
+    assertNoShiftOverlap(employeeId, shiftDate, startTime, endTime, status);
+
     const result = db
       .prepare(
-        `INSERT INTO shifts (employee_id, shift_date, shift_type, start_time, end_time, hall_name, status, notes)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+        `INSERT INTO shifts (employee_id, shift_date, shift_type, start_time, end_time, hall_name, status, notes, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
-      .run(employeeId, shiftDate, shiftType, startTime, endTime, hallName, status, notes);
+      .run(employeeId, shiftDate, shiftType, startTime, endTime, hallName, status, notes, getLocalDateTime());
 
     const created = db
       .prepare(
@@ -83,17 +130,85 @@ shiftsRouter.post('/', requireAuth, requireRole('manager'), (req: AuthenticatedR
   }
 });
 
+shiftsRouter.put('/:id', requireAuth, requireRole('manager'), (req: AuthenticatedRequest, res) => {
+  try {
+    const id = parsePositiveInt(req.params.id, 'شناسه شیفت', 1);
+    const existing = db.prepare('SELECT id, employee_id FROM shifts WHERE id = ?').get(id) as
+      | { id: number; employee_id: number }
+      | undefined;
+    if (!existing) {
+      res.status(404).json({ error: 'شیفت مورد نظر یافت نشد.' });
+      return;
+    }
+
+    const employeeId = parsePositiveInt(req.body?.employee_id, 'کارمند', 1);
+    const employee = db
+      .prepare('SELECT id, full_name, is_active FROM employees WHERE id = ?')
+      .get(employeeId) as { id: number; full_name: string; is_active: number } | undefined;
+    if (!employee || (employee.is_active !== 1 && employeeId !== existing.employee_id)) {
+      throw new ValidationError('کارمند انتخاب‌شده یافت نشد یا غیرفعال است.');
+    }
+
+    const shiftDate = requireNonEmptyString(req.body?.shift_date, 'تاریخ شیفت', 20);
+    if (!isValidIsoDate(shiftDate)) {
+      throw new ValidationError('فرمت تاریخ شیفت معتبر نیست.');
+    }
+    const shiftType = parseEnum(req.body?.shift_type, SHIFT_TYPES, 'نوع شیفت');
+    const startTime = requireNonEmptyString(req.body?.start_time, 'ساعت شروع', 10);
+    const endTime = requireNonEmptyString(req.body?.end_time, 'ساعت پایان', 10);
+    if (!isValidTimeHHMM(startTime) || !isValidTimeHHMM(endTime)) {
+      throw new ValidationError('فرمت ساعت شروع و پایان باید به‌صورت HH:MM معتبر باشد.');
+    }
+    if (startTime >= endTime) {
+      throw new ValidationError('ساعت پایان شیفت باید بعد از ساعت شروع آن باشد.');
+    }
+    const hallName = cleanString(req.body?.hall_name, 100) || 'سالن مطالعه عمومی';
+    const status = parseEnum(req.body?.status || 'برنامه‌ریزی‌شده', SHIFT_STATUSES, 'وضعیت شیفت');
+    const notes = cleanString(req.body?.notes, 400);
+
+    assertNoShiftOverlap(employeeId, shiftDate, startTime, endTime, status, id);
+
+    db.prepare(
+      `UPDATE shifts
+       SET employee_id = ?, shift_date = ?, shift_type = ?, start_time = ?, end_time = ?, hall_name = ?, status = ?, notes = ?
+       WHERE id = ?`
+    ).run(employeeId, shiftDate, shiftType, startTime, endTime, hallName, status, notes, id);
+
+    const updated = db
+      .prepare(
+        `SELECT s.*, e.full_name AS employee_name, e.employee_code, e.position AS employee_position
+         FROM shifts s JOIN employees e ON e.id = s.employee_id WHERE s.id = ?`
+      )
+      .get(id);
+
+    recordAudit(req.user, 'ویرایش شیفت کاری', 'shift', id, `ویرایش شیفت ${shiftType} برای ${employee.full_name}`);
+    res.json({ shift: updated });
+  } catch (err) {
+    if (err instanceof ValidationError) {
+      res.status(err.status).json({ error: err.message });
+      return;
+    }
+    res.status(500).json({ error: 'خطا در ویرایش شیفت کاری' });
+  }
+});
+
 shiftsRouter.patch('/:id/status', requireAuth, (req: AuthenticatedRequest, res) => {
   try {
     const id = parsePositiveInt(req.params.id, 'شناسه شیفت', 1);
     const status = parseEnum(req.body?.status, SHIFT_STATUSES, 'وضعیت شیفت');
     const notes = req.body?.notes !== undefined ? cleanString(req.body.notes, 400) : undefined;
 
-    const existing = db.prepare('SELECT id FROM shifts WHERE id = ?').get(id);
+    const existing = db
+      .prepare('SELECT id, employee_id, shift_date, start_time, end_time FROM shifts WHERE id = ?')
+      .get(id) as
+      | { id: number; employee_id: number; shift_date: string; start_time: string; end_time: string }
+      | undefined;
     if (!existing) {
       res.status(404).json({ error: 'شیفت مورد نظر یافت نشد.' });
       return;
     }
+
+    assertNoShiftOverlap(existing.employee_id, existing.shift_date, existing.start_time, existing.end_time, status, id);
 
     if (notes !== undefined) {
       db.prepare('UPDATE shifts SET status = ?, notes = ? WHERE id = ?').run(status, notes, id);

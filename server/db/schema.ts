@@ -136,7 +136,7 @@ export function initializeSchema(): void {
 
     CREATE TABLE IF NOT EXISTS fines (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
-      loan_id INTEGER NOT NULL,
+      loan_id INTEGER NULL,
       member_id INTEGER NOT NULL,
       days_overdue INTEGER NOT NULL DEFAULT 0,
       amount_afn INTEGER NOT NULL DEFAULT 0,
@@ -174,5 +174,46 @@ export function initializeSchema(): void {
     CREATE INDEX IF NOT EXISTS idx_visitors_date ON visitors(visit_date);
     CREATE INDEX IF NOT EXISTS idx_reservations_book_status ON reservations(book_id, status);
     CREATE INDEX IF NOT EXISTS idx_loans_status ON loans(status);
+    CREATE INDEX IF NOT EXISTS idx_fines_status_member ON fines(status, member_id);
   `);
+
+  // Safe migration for existing databases where fines.loan_id was originally NOT NULL
+  const finesColumns = db.prepare('PRAGMA table_info(fines)').all() as unknown as Array<{
+    name: string;
+    notnull: number;
+  }>;
+  const loanIdCol = finesColumns.find((col) => col.name === 'loan_id');
+  if (loanIdCol && loanIdCol.notnull === 1) {
+    db.exec('PRAGMA foreign_keys = OFF;');
+    try {
+      db.exec(`
+        BEGIN TRANSACTION;
+        CREATE TABLE fines_migrated (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          loan_id INTEGER NULL,
+          member_id INTEGER NOT NULL,
+          days_overdue INTEGER NOT NULL DEFAULT 0,
+          amount_afn INTEGER NOT NULL DEFAULT 0,
+          paid_amount_afn INTEGER NOT NULL DEFAULT 0,
+          status TEXT NOT NULL DEFAULT 'پرداخت‌نشده' CHECK (status IN ('پرداخت‌نشده', 'تسویه‌شده', 'بخشوده‌شده')),
+          recorded_at TEXT NOT NULL DEFAULT (datetime('now')),
+          paid_at TEXT NOT NULL DEFAULT '',
+          notes TEXT NOT NULL DEFAULT '',
+          FOREIGN KEY (loan_id) REFERENCES loans(id) ON DELETE CASCADE,
+          FOREIGN KEY (member_id) REFERENCES members(id) ON DELETE CASCADE
+        );
+        INSERT INTO fines_migrated (id, loan_id, member_id, days_overdue, amount_afn, paid_amount_afn, status, recorded_at, paid_at, notes)
+        SELECT id, loan_id, member_id, days_overdue, amount_afn, paid_amount_afn, status, recorded_at, paid_at, notes FROM fines;
+        DROP TABLE fines;
+        ALTER TABLE fines_migrated RENAME TO fines;
+        CREATE INDEX IF NOT EXISTS idx_fines_status_member ON fines(status, member_id);
+        COMMIT;
+      `);
+    } catch (err) {
+      db.exec('ROLLBACK;');
+      throw err;
+    } finally {
+      db.exec('PRAGMA foreign_keys = ON;');
+    }
+  }
 }

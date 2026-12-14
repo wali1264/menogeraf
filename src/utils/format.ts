@@ -15,12 +15,24 @@ const AFGHAN_SHAMSI_MONTHS = [
   'حوت',
 ];
 
+export function toEnDigits(value: string | number): string {
+  return String(value)
+    .replace(/[\u06F0-\u06F9]/g, (ch) => String(ch.charCodeAt(0) - 0x06f0))
+    .replace(/[\u0660-\u0669]/g, (ch) => String(ch.charCodeAt(0) - 0x0660));
+}
+
+export function sanitizeNumericInput(value: string): string {
+  return toEnDigits(value).replace(/[^\d]/g, '');
+}
+
 export function toFaDigits(value: string | number): string {
   return String(value).replace(/\d/g, (d) => PERSIAN_DIGITS[Number(d)] ?? d);
 }
 
 export function formatFaNumber(value: number): string {
-  return toFaDigits(new Intl.NumberFormat('en-US').format(value));
+  const num = Number(value);
+  if (!Number.isFinite(num)) return '۰';
+  return toFaDigits(new Intl.NumberFormat('en-US').format(num));
 }
 
 export function getInitials(fullName: string): string {
@@ -115,4 +127,17 @@ export function formatShamsiDateTime(input?: string | Date | null): string {
   if (!parts) return typeof input === 'string' && input.trim() ? toFaDigits(input) : '—';
   const dateStr = formatShamsiDate(input, false);
   return parts.timePart ? `${dateStr} · ${toFaDigits(parts.timePart)}` : dateStr;
+}
+
+export function getLocalIsoDate(date: Date = new Date()): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+export function addLocalDaysIso(days: number, baseDate: Date = new Date()): string {
+  const d = new Date(baseDate.getTime());
+  d.setDate(d.getDate() + days);
+  return getLocalIsoDate(d);
 }

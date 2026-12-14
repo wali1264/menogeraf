@@ -5,6 +5,7 @@ import express from 'express';
 import { db } from './server/db/connection.ts';
 import { initializeSchema } from './server/db/schema.ts';
 import { seedInitialData } from './server/db/seed.ts';
+import { getTrialStatus } from './server/security/trial.ts';
 
 // Core Routes (Professor's 5 Modules + Auth)
 import { authRouter } from './server/routes/core/auth.ts';
@@ -33,9 +34,10 @@ export interface StartServerOptions {
 export async function startLibraryServer(
   options: StartServerOptions = {}
 ): Promise<{ app: express.Express; server: Server; port: number; close: () => Promise<void> }> {
-  // 1. Initialize SQLite schema & seed initial Gharjistan University data
+  // 1. Initialize SQLite schema, seed base settings & anchor 7-day evaluation start
   initializeSchema();
   seedInitialData();
+  getTrialStatus();
 
   const app = express();
   const requestedPort = options.port ?? Number(process.env.PORT ?? 3000);
@@ -43,6 +45,42 @@ export async function startLibraryServer(
 
   app.set('trust proxy', true);
   app.use(express.json({ limit: '1mb' }));
+
+  app.get('/api/health', (_req, res) => {
+    res.json({ ok: true, system: 'Gharjistan University Central Library' });
+  });
+
+  app.get('/api/trial-status', (_req, res) => {
+    const status = getTrialStatus();
+    res.json({
+      active: status.active,
+      expired: status.expired,
+      clockRollback: status.clockRollback,
+      tampered: status.tampered,
+      remainingMs: status.remainingMs,
+      remainingHours: status.remainingHours,
+      remainingMinutes: status.remainingMinutes,
+      expiresAt: status.expiresAt,
+    });
+  });
+
+  app.use('/api', (req, res, next) => {
+    if (req.path === '/health' || req.path === '/trial-status') {
+      next();
+      return;
+    }
+    const trial = getTrialStatus();
+    if (trial.expired) {
+      res.status(403).json({
+        error: 'مهلت استفاده از نسخه آزمایشی ۷ روزه به پایان رسیده است.',
+        code: 'TRIAL_EXPIRED',
+        clockRollback: trial.clockRollback,
+        tampered: trial.tampered,
+      });
+      return;
+    }
+    next();
+  });
 
   // 2. Mount Core API Routes
   app.use('/api/auth', authRouter);
@@ -59,10 +97,6 @@ export async function startLibraryServer(
   app.use('/api/extended/fines', finesRouter);
   app.use('/api/extended/reports', reportsRouter);
   app.use('/api/extended', adminRouter);
-
-  app.get('/api/health', (_req, res) => {
-    res.json({ ok: true, system: 'Gharjistan University Central Library' });
-  });
 
   // 4. Mount Vite middleware in development or static dist in production
   if (process.env.NODE_ENV !== 'production') {

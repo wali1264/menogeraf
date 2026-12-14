@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  ArrowRightLeft,
   BookmarkCheck,
   BookmarkPlus,
   CheckCircle2,
@@ -12,8 +13,8 @@ import {
 } from 'lucide-react';
 import { FACULTIES } from '../../config/modules.ts';
 import { apiFetch } from '../../services/api.ts';
-import type { Book, Reservation, SessionUser } from '../../types/library.ts';
-import { formatShamsiDate, toFaDigits } from '../../utils/format.ts';
+import type { Book, Member, Reservation, SessionUser } from '../../types/library.ts';
+import { formatShamsiDate, formatShamsiDateTime, toEnDigits, toFaDigits } from '../../utils/format.ts';
 import {
   EmptyState,
   MiniStatCard,
@@ -28,13 +29,17 @@ export function ReservationsModule({
   currentUser,
   preselectedBook,
   onClearPreselected,
+  onIssueLoan,
 }: {
   currentUser: SessionUser;
   preselectedBook: Book | null;
   onClearPreselected: () => void;
+  onIssueLoan: (reservation: Reservation) => void;
 }) {
   const [reservations, setReservations] = useState<Reservation[]>([]);
   const [books, setBooks] = useState<Book[]>([]);
+  const [members, setMembers] = useState<Member[]>([]);
+  const [memberQuery, setMemberQuery] = useState('');
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('همه');
@@ -56,12 +61,14 @@ export function ReservationsModule({
     setLoading(true);
     setError('');
     try {
-      const [resData, booksData] = await Promise.all([
+      const [resData, booksData, membersData] = await Promise.all([
         apiFetch<{ reservations: Reservation[] }>('/api/reservations'),
         apiFetch<{ books: Book[] }>('/api/books'),
+        apiFetch<{ members: Member[] }>('/api/extended/members').catch(() => ({ members: [] as Member[] })),
       ]);
       setReservations(resData.reservations);
       setBooks(booksData.books);
+      setMembers(membersData.members);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'خطا در بارگذاری صف رزرو');
     } finally {
@@ -94,6 +101,16 @@ export function ReservationsModule({
     };
   }, [reservations]);
 
+  const readyCountByBook = useMemo(() => {
+    const map = new Map<number, number>();
+    for (const r of reservations) {
+      if (r.status === 'آماده تحویل') {
+        map.set(r.book_id, (map.get(r.book_id) ?? 0) + 1);
+      }
+    }
+    return map;
+  }, [reservations]);
+
   const filteredReservations = useMemo(() => {
     const q = search.trim().toLowerCase();
     return reservations.filter((r) => {
@@ -108,10 +125,23 @@ export function ReservationsModule({
     });
   }, [reservations, search, statusFilter]);
 
+  const filteredMembers = useMemo(() => {
+    const q = memberQuery.trim().toLowerCase();
+    if (!q) return [];
+    return members
+      .filter(
+        (m) =>
+          m.full_name.toLowerCase().includes(q) ||
+          m.member_code.toLowerCase().includes(q) ||
+          (m.phone || '').toLowerCase().includes(q)
+      )
+      .slice(0, 5);
+  }, [members, memberQuery]);
+
   function openNewModal() {
-    const defaultBook = books.find((b) => b.available_copies === 0) || books[0];
+    setMemberQuery('');
     setForm({
-      book_id: defaultBook ? String(defaultBook.id) : '',
+      book_id: '',
       requester_name: '',
       requester_code: '',
       faculty: FACULTIES[0],
@@ -229,7 +259,7 @@ export function ReservationsModule({
           <input
             type="text"
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            onChange={(e) => setSearch(toEnDigits(e.target.value))}
             placeholder="جست‌وجوی سریع متقاضی، کد محصلی، کتاب یا بارکد..."
             className="w-full pr-10 pl-4 py-2.5 text-sm bg-slate-50/80 border border-slate-200/80 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600 transition-all"
           />
@@ -317,7 +347,13 @@ export function ReservationsModule({
                       {r.phone && <div className="font-mono-code text-slate-400 mt-0.5">{r.phone}</div>}
                     </td>
                     <td className="py-4 px-5 text-xs font-semibold tabular-nums text-slate-600">
-                      {r.expires_at ? formatShamsiDate(r.expires_at) : '—'}
+                      {r.expires_at
+                        ? r.expires_at.length > 10
+                          ? formatShamsiDateTime(r.expires_at)
+                          : formatShamsiDate(r.expires_at)
+                        : r.status === 'در صف انتظار'
+                        ? 'در انتظار نوبت'
+                        : '—'}
                     </td>
                     <td className="py-4 px-5">
                       <StatusIndicator label={r.status} tone={statusTone(r.status)} />
@@ -327,21 +363,27 @@ export function ReservationsModule({
                         {r.status === 'در صف انتظار' && (
                           <button
                             type="button"
+                            disabled={r.available_copies <= (readyCountByBook.get(r.book_id) ?? 0)}
                             onClick={() => updateStatus(r.id, 'آماده تحویل')}
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200/80 rounded-lg hover:bg-emerald-100 cursor-pointer"
+                            title={
+                              r.available_copies <= (readyCountByBook.get(r.book_id) ?? 0)
+                                ? 'نسخه آزادی در قفسه برای آماده‌سازی موجود نیست'
+                                : 'تغییر وضعیت به آماده تحویل'
+                            }
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200/80 rounded-lg hover:bg-emerald-100 disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer"
                           >
                             <CheckCircle2 className="w-3.5 h-3.5" />
                             <span>آماده شد</span>
                           </button>
                         )}
-                        {r.status === 'آماده تحویل' && (
+                        {r.status === 'آماده تحویل' && r.available_copies > 0 && (
                           <button
                             type="button"
-                            onClick={() => updateStatus(r.id, 'تحویل‌داده‌شده')}
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-blue-700 bg-blue-50 border border-blue-200/80 rounded-lg hover:bg-blue-100 cursor-pointer"
+                            onClick={() => onIssueLoan(r)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200/80 rounded-lg hover:bg-emerald-100 cursor-pointer"
                           >
-                            <CheckCircle2 className="w-3.5 h-3.5" />
-                            <span>تحویل شد</span>
+                            <ArrowRightLeft className="w-3.5 h-3.5" />
+                            <span>تحویل به امانت</span>
                           </button>
                         )}
                         {(r.status === 'در صف انتظار' || r.status === 'آماده تحویل') && (
@@ -402,10 +444,54 @@ export function ReservationsModule({
               <p className="text-xs text-slate-500 mt-1.5">
                 {selectedBookObj.available_copies === 0
                   ? 'کتاب در امانت است؛ درخواست در صف انتظار ثبت می‌شود.'
-                  : 'نسخه آزاد موجود است؛ رزرو با وضعیت «آماده تحویل» ثبت می‌شود.'}
+                  : 'در صورت نبودن نفر منتظر پیشین، رزرو فوراً با وضعیت «آماده تحویل» و بر اساس مهلت نگهداری تنظیمات ثبت می‌شود.'}
               </p>
             )}
           </div>
+
+          {members.length > 0 && (
+            <div className="p-3 rounded-xl bg-slate-50/80 border border-slate-200/80 space-y-2">
+              <label className="block text-[11px] font-bold text-slate-600">
+                انتخاب سریع از اعضای رسمی (اختیاری — برای پرکردن خودکار مشخصات)
+              </label>
+              <div className="relative">
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={memberQuery}
+                  onChange={(e) => setMemberQuery(toEnDigits(e.target.value))}
+                  placeholder="جست‌وجوی نام یا کد عضویت عضو..."
+                  className="w-full pr-8 pl-3 py-2 text-xs bg-white border border-slate-200 rounded-xl focus:outline-none focus:border-blue-600"
+                />
+              </div>
+              {filteredMembers.length > 0 && (
+                <div className="divide-y divide-slate-100 bg-white border border-slate-200 rounded-xl overflow-hidden">
+                  {filteredMembers.map((m) => (
+                    <button
+                      key={m.id}
+                      type="button"
+                      onClick={() => {
+                        setForm((prev) => ({
+                          ...prev,
+                          requester_name: m.full_name,
+                          requester_code: m.member_code,
+                          faculty: (FACULTIES as readonly string[]).includes(m.faculty) ? m.faculty : prev.faculty,
+                          phone: m.phone || prev.phone,
+                        }));
+                        setMemberQuery('');
+                      }}
+                      className="w-full px-3 py-2 text-right flex items-center justify-between gap-2 text-xs hover:bg-blue-50/60 cursor-pointer"
+                    >
+                      <span className="font-bold text-slate-800">{m.full_name}</span>
+                      <span className="font-mono-code text-[11px] text-slate-500">
+                        {m.member_code} · {m.faculty}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
@@ -414,7 +500,7 @@ export function ReservationsModule({
                 type="text"
                 required
                 value={form.requester_name}
-                onChange={(e) => setForm({ ...form, requester_name: e.target.value })}
+                onChange={(e) => setForm({ ...form, requester_name: toEnDigits(e.target.value) })}
                 className="w-full px-3.5 py-2.5 text-sm border border-slate-200 rounded-xl focus:outline-none focus:border-blue-600"
               />
             </div>
@@ -426,8 +512,8 @@ export function ReservationsModule({
                 required
                 dir="ltr"
                 value={form.requester_code}
-                onChange={(e) => setForm({ ...form, requester_code: e.target.value })}
-                placeholder="GH-1403-210"
+                onChange={(e) => setForm({ ...form, requester_code: toEnDigits(e.target.value) })}
+                placeholder="شماره آی‌دی / کارت"
                 className="w-full px-3.5 py-2.5 text-sm font-mono-code border border-slate-200 rounded-xl focus:outline-none focus:border-blue-600"
               />
             </div>
@@ -453,8 +539,8 @@ export function ReservationsModule({
                 type="text"
                 dir="ltr"
                 value={form.phone}
-                onChange={(e) => setForm({ ...form, phone: e.target.value })}
-                placeholder="079..."
+                onChange={(e) => setForm({ ...form, phone: toEnDigits(e.target.value) })}
+                placeholder="شماره تماس"
                 className="w-full px-3.5 py-2.5 text-sm font-mono-code border border-slate-200 rounded-xl focus:outline-none focus:border-blue-600"
               />
             </div>
@@ -464,7 +550,7 @@ export function ReservationsModule({
               <input
                 type="text"
                 value={form.notes}
-                onChange={(e) => setForm({ ...form, notes: e.target.value })}
+                onChange={(e) => setForm({ ...form, notes: toEnDigits(e.target.value) })}
                 className="w-full px-3.5 py-2.5 text-sm border border-slate-200 rounded-xl focus:outline-none focus:border-blue-600"
               />
             </div>

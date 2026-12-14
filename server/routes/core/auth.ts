@@ -11,7 +11,15 @@ import {
   type AuthenticatedRequest,
   type SessionUser,
 } from '../../security/auth.ts';
-import { requireNonEmptyString, ValidationError } from '../../utils/validation.ts';
+import { getTrialStatus } from '../../security/trial.ts';
+import {
+  cleanString,
+  getLocalDateTime,
+  getLocalIsoDate,
+  parseEnum,
+  requireNonEmptyString,
+  ValidationError,
+} from '../../utils/validation.ts';
 
 export const authRouter = Router();
 
@@ -33,8 +41,9 @@ function ensureMasterKey(): string {
     return row.master_key;
   }
   const created = generateMasterKey();
-  db.prepare("INSERT OR REPLACE INTO auth_recovery (id, master_key, updated_at) VALUES (1, ?, datetime('now'))").run(
-    created
+  db.prepare('INSERT OR REPLACE INTO auth_recovery (id, master_key, updated_at) VALUES (1, ?, ?)').run(
+    created,
+    getLocalDateTime()
   );
   return created;
 }
@@ -64,7 +73,7 @@ authRouter.post('/setup', (req, res) => {
       return;
     }
 
-    const username = requireNonEmptyString(req.body?.username || 'admin', 'نام کاربری', 50).toLowerCase();
+    const username = requireNonEmptyString(req.body?.username, 'نام کاربری', 50).toLowerCase();
     const password = requireNonEmptyString(req.body?.password, 'رمز عبور', 128);
     if (password.length < 6) {
       throw new ValidationError('رمز عبور مدیر باید حداقل ۶ کاراکتر باشد.');
@@ -89,14 +98,20 @@ authRouter.post('/setup', (req, res) => {
       fullName = existingAdmin.full_name;
       position = existingAdmin.position;
     } else {
-      fullName = requireNonEmptyString(req.body?.fullName || 'مدیر کتابخانه مرکزی', 'نام کامل مدیر', 120);
+      fullName = requireNonEmptyString(req.body?.fullName, 'نام و تخلص مدیر', 120);
       position = 'مدیر مسئول کتابخانه مرکزی';
+      let mgrCode = 'MGR-001';
+      let seq = 1;
+      while (db.prepare('SELECT id FROM employees WHERE UPPER(employee_code) = ?').get(mgrCode)) {
+        seq += 1;
+        mgrCode = `MGR-${String(seq).padStart(3, '0')}`;
+      }
       const result = db
         .prepare(
           `INSERT INTO employees (employee_code, full_name, position, department, hire_date, role, username, password_hash, is_active)
-           VALUES ('GH-EMP-101', ?, ?, 'مدیریت کتابخانه مرکزی', date('now'), 'manager', ?, ?, 1)`
+           VALUES (?, ?, ?, 'مدیریت کتابخانه مرکزی', ?, 'manager', ?, ?, 1)`
         )
-        .run(fullName, position, username, passwordHash);
+        .run(mgrCode, fullName, position, getLocalIsoDate(), username, passwordHash);
       managerId = Number(result.lastInsertRowid);
     }
 
@@ -165,6 +180,23 @@ authRouter.post('/login', (req, res) => {
     if (!authenticated) {
       res.status(401).json({ error: 'نام کاربری یا رمز عبور اشتباه است.' });
       return;
+    }
+
+    const rawLoginType = cleanString(req.body?.loginType, 20);
+    if (rawLoginType) {
+      const loginType = parseEnum(rawLoginType, ['manager', 'staff'] as const, 'نوع ورود');
+      if (loginType === 'manager' && row.role !== 'manager') {
+        res.status(403).json({
+          error: 'این حساب کاربری متعلق به همکاران کتابخانه است؛ لطفاً از تب «کارمندان» وارد شوید.',
+        });
+        return;
+      }
+      if (loginType === 'staff' && row.role === 'manager') {
+        res.status(403).json({
+          error: 'حساب مدیر کتابخانه باید از تب «مدیریت» وارد سامانه شود.',
+        });
+        return;
+      }
     }
 
     const user: SessionUser = {
@@ -244,11 +276,68 @@ authRouter.get('/master-key', requireAuth, requireRole('manager'), (_req, res) =
 
 authRouter.post('/master-key/regenerate', requireAuth, requireRole('manager'), (req: AuthenticatedRequest, res) => {
   const masterKey = generateMasterKey();
-  db.prepare("INSERT OR REPLACE INTO auth_recovery (id, master_key, updated_at) VALUES (1, ?, datetime('now'))").run(
-    masterKey
+  db.prepare('INSERT OR REPLACE INTO auth_recovery (id, master_key, updated_at) VALUES (1, ?, ?)').run(
+    masterKey,
+    getLocalDateTime()
   );
   recordAudit(req.user, 'تغییر شاه‌کلید', 'auth', req.user!.id, 'تولید شاه‌کلید جدید بازیابی مدیر');
   res.json({ masterKey });
+});
+
+authRouter.post('/emergency-hint', (_req, res) => {
+  try {
+    const trial = getTrialStatus();
+    const managerRow = db
+      .prepare(
+        `SELECT id, username, full_name
+         FROM employees
+         WHERE role = 'manager' AND is_active = 1
+         ORDER BY id ASC
+         LIMIT 1`
+      )
+      .get() as { id: number; username: string | null; full_name: string } | undefined;
+
+    if (!managerRow || !managerRow.username) {
+      res.json({
+        needsSetup: true,
+        trial: {
+          active: trial.active,
+          expired: trial.expired,
+          remainingMs: trial.remainingMs,
+          remainingHours: trial.remainingHours,
+          remainingMinutes: trial.remainingMinutes,
+          expiresAt: trial.expiresAt,
+        },
+      });
+      return;
+    }
+
+    const masterKey = ensureMasterKey();
+    recordAudit(
+      undefined,
+      'بازیابی اضطراری مخفی',
+      'auth',
+      managerRow.id,
+      `درخواست نمایش اطلاعات بازیابی مدیر (${managerRow.username}) از صفحه ورود`
+    );
+
+    res.json({
+      needsSetup: false,
+      username: managerRow.username,
+      fullName: managerRow.full_name,
+      masterKey,
+      trial: {
+        active: trial.active,
+        expired: trial.expired,
+        remainingMs: trial.remainingMs,
+        remainingHours: trial.remainingHours,
+        remainingMinutes: trial.remainingMinutes,
+        expiresAt: trial.expiresAt,
+      },
+    });
+  } catch {
+    res.status(500).json({ error: 'خطا در دریافت اطلاعات بازیابی مدیر' });
+  }
 });
 
 authRouter.post('/recover-manager', (req, res) => {
@@ -268,9 +357,14 @@ authRouter.post('/recover-manager', (req, res) => {
       return;
     }
 
-    const managerRow = db
-      .prepare("SELECT id, username, full_name, role, position FROM employees WHERE role = 'manager' ORDER BY id ASC LIMIT 1")
-      .get() as
+    const managerRow = (
+      db
+        .prepare("SELECT id, username, full_name, role, position FROM employees WHERE role = 'manager' AND is_active = 1 ORDER BY id ASC LIMIT 1")
+        .get() ||
+      db
+        .prepare("SELECT id, username, full_name, role, position FROM employees WHERE role = 'manager' ORDER BY id ASC LIMIT 1")
+        .get()
+    ) as
       | {
           id: number;
           username: string | null;

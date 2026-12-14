@@ -113,12 +113,17 @@
     display: block !important;
   }
 
-  .print-clean,
-  .card-3d {
+  .print-clean {
     border: none !important;
     box-shadow: none !important;
     padding: 0 !important;
     margin: 0 !important;
+  }
+
+  .card-3d:not(.print-clean) {
+    border: 1px solid #cbd5e1 !important;
+    box-shadow: none !important;
+    break-inside: avoid;
   }
 
   table {

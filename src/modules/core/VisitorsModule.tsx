@@ -3,7 +3,7 @@ import { DoorOpen, LogOut, Search, Trash2, UserCheck, UserPlus, Users } from 'lu
 import { FACULTIES } from '../../config/modules.ts';
 import { apiFetch } from '../../services/api.ts';
 import type { SessionUser, Visitor } from '../../types/library.ts';
-import { formatShamsiDate, toFaDigits } from '../../utils/format.ts';
+import { formatShamsiDate, getLocalIsoDate, toEnDigits, toFaDigits } from '../../utils/format.ts';
 import {
   EmptyState,
   MiniStatCard,
@@ -16,7 +16,9 @@ import {
 
 export function VisitorsModule({ currentUser }: { currentUser: SessionUser }) {
   const [visitors, setVisitors] = useState<Visitor[]>([]);
+  const [todayIso, setTodayIso] = useState(() => getLocalIsoDate());
   const [loading, setLoading] = useState(true);
+  const [closingStale, setClosingStale] = useState(false);
   const [search, setSearch] = useState('');
   const [filterMode, setFilterMode] = useState<'all' | 'inside' | 'left'>('all');
   const [error, setError] = useState('');
@@ -37,8 +39,9 @@ export function VisitorsModule({ currentUser }: { currentUser: SessionUser }) {
     setLoading(true);
     setError('');
     try {
-      const data = await apiFetch<{ visitors: Visitor[] }>('/api/visitors');
+      const data = await apiFetch<{ visitors: Visitor[]; today?: string }>('/api/visitors');
       setVisitors(data.visitors);
+      if (data.today) setTodayIso(data.today);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'خطا در بارگذاری لیست مراجعه‌کنندگان');
     } finally {
@@ -51,15 +54,16 @@ export function VisitorsModule({ currentUser }: { currentUser: SessionUser }) {
   }, []);
 
   const stats = useMemo(() => {
-    const inside = visitors.filter((v) => !v.check_out_time).length;
+    const insideToday = visitors.filter((v) => !v.check_out_time && v.visit_date === todayIso).length;
+    const staleOpen = visitors.filter((v) => !v.check_out_time && v.visit_date < todayIso).length;
     const left = visitors.filter((v) => Boolean(v.check_out_time)).length;
-    return { total: visitors.length, inside, left };
-  }, [visitors]);
+    return { total: visitors.length, insideToday, staleOpen, left };
+  }, [visitors, todayIso]);
 
   const filteredVisitors = useMemo(() => {
     const q = search.trim().toLowerCase();
     return visitors.filter((v) => {
-      if (filterMode === 'inside' && v.check_out_time) return false;
+      if (filterMode === 'inside' && (v.check_out_time || v.visit_date !== todayIso)) return false;
       if (filterMode === 'left' && !v.check_out_time) return false;
       if (!q) return true;
       return (
@@ -69,7 +73,7 @@ export function VisitorsModule({ currentUser }: { currentUser: SessionUser }) {
         v.purpose.toLowerCase().includes(q)
       );
     });
-  }, [visitors, search, filterMode]);
+  }, [visitors, search, filterMode, todayIso]);
 
   async function handleCreate(e: React.FormEvent) {
     e.preventDefault();
@@ -106,6 +110,19 @@ export function VisitorsModule({ currentUser }: { currentUser: SessionUser }) {
     }
   }
 
+  async function handleCloseStale() {
+    setClosingStale(true);
+    setError('');
+    try {
+      await apiFetch('/api/visitors/close-stale', { method: 'PATCH', body: JSON.stringify({}) });
+      await loadVisitors();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'خطا در بستن مراجعات باز قبلی');
+    } finally {
+      setClosingStale(false);
+    }
+  }
+
   async function handleDelete(id: number) {
     try {
       await apiFetch(`/api/visitors/${id}`, { method: 'DELETE' });
@@ -119,7 +136,7 @@ export function VisitorsModule({ currentUser }: { currentUser: SessionUser }) {
     <div className="space-y-5">
       <PrintLetterhead
         reportTitle="دفتر ثبت مراجعه‌کنندگان سالن مطالعه"
-        subtitle={`تعداد رکوردها: ${toFaDigits(filteredVisitors.length)}`}
+        subtitle={`نمایش: ${filterMode === 'inside' ? 'حاضرین امروز در سالن' : filterMode === 'left' ? 'خارج‌شدگان' : 'همه مراجعین'} · تعداد رکوردها: ${toFaDigits(filteredVisitors.length)}`}
       />
 
       {/* Clickable 3D Stat Cards */}
@@ -133,8 +150,8 @@ export function VisitorsModule({ currentUser }: { currentUser: SessionUser }) {
           onClick={() => setFilterMode('all')}
         />
         <MiniStatCard
-          label="حاضر در سالن"
-          value={stats.inside}
+          label="حاضر در سالن (امروز)"
+          value={stats.insideToday}
           icon={UserCheck}
           tone="emerald"
           active={filterMode === 'inside'}
@@ -157,7 +174,7 @@ export function VisitorsModule({ currentUser }: { currentUser: SessionUser }) {
           <input
             type="text"
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            onChange={(e) => setSearch(toEnDigits(e.target.value))}
             placeholder="جست‌وجوی آنی نام مراجعه‌کننده، آی‌دی یا پوهنځی..."
             className="w-full pr-10 pl-4 py-2.5 text-sm bg-slate-50/80 border border-slate-200/80 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600 transition-all"
           />
@@ -175,6 +192,22 @@ export function VisitorsModule({ currentUser }: { currentUser: SessionUser }) {
           </button>
         </div>
       </div>
+
+      {stats.staleOpen > 0 && (
+        <div className="no-print card-3d p-3.5 flex flex-wrap items-center justify-between gap-3 bg-amber-50/85 border-amber-200 text-xs text-amber-950">
+          <span className="font-semibold">
+            {toFaDigits(stats.staleOpen)} رکورد مراجعه‌کننده از روزهای گذشته بدون ساعت خروج باقی مانده است.
+          </span>
+          <button
+            type="button"
+            disabled={closingStale}
+            onClick={handleCloseStale}
+            className="px-3 py-1.5 font-bold bg-white border border-amber-300 text-amber-900 rounded-lg hover:bg-amber-100 cursor-pointer shrink-0"
+          >
+            {closingStale ? 'در حال بستن...' : 'بستن خودکار مراجعات روزهای قبل'}
+          </button>
+        </div>
+      )}
 
       {error && (
         <div className="no-print p-3.5 text-sm font-medium text-rose-800 bg-rose-50 border border-rose-200 rounded-xl">
@@ -232,10 +265,21 @@ export function VisitorsModule({ currentUser }: { currentUser: SessionUser }) {
                       <div className="text-slate-400 tabular-nums mt-0.5">{formatShamsiDate(v.visit_date)}</div>
                     </td>
                     <td className="py-4 px-5">
-                      <StatusIndicator
-                        label={v.check_out_time ? 'خارج شده' : 'حاضر در سالن'}
-                        tone={v.check_out_time ? 'neutral' : 'info'}
-                      />
+                      {(() => {
+                        const isStaleOpen = !v.check_out_time && v.visit_date < todayIso;
+                        return (
+                          <StatusIndicator
+                            label={
+                              v.check_out_time
+                                ? 'خارج شده'
+                                : isStaleOpen
+                                ? 'خروج ثبت‌نشده (روز قبل)'
+                                : 'حاضر در سالن'
+                            }
+                            tone={v.check_out_time ? 'neutral' : isStaleOpen ? 'warning' : 'info'}
+                          />
+                        );
+                      })()}
                     </td>
                     <td className="no-print py-4 px-5">
                       <div className="flex items-center justify-end gap-1.5">
@@ -284,7 +328,7 @@ export function VisitorsModule({ currentUser }: { currentUser: SessionUser }) {
                 type="text"
                 required
                 value={form.full_name}
-                onChange={(e) => setForm({ ...form, full_name: e.target.value })}
+                onChange={(e) => setForm({ ...form, full_name: toEnDigits(e.target.value) })}
                 className="w-full px-3.5 py-2.5 text-sm border border-slate-200 rounded-xl focus:outline-none focus:border-blue-600"
               />
             </div>
@@ -295,8 +339,8 @@ export function VisitorsModule({ currentUser }: { currentUser: SessionUser }) {
                 type="text"
                 dir="ltr"
                 value={form.visitor_code}
-                onChange={(e) => setForm({ ...form, visitor_code: e.target.value })}
-                placeholder="GH-1403-..."
+                onChange={(e) => setForm({ ...form, visitor_code: toEnDigits(e.target.value) })}
+                placeholder="شماره آی‌دی یا کارت"
                 className="w-full px-3.5 py-2.5 text-sm font-mono-code border border-slate-200 rounded-xl focus:outline-none focus:border-blue-600"
               />
             </div>
@@ -349,7 +393,7 @@ export function VisitorsModule({ currentUser }: { currentUser: SessionUser }) {
               <input
                 type="text"
                 value={form.notes}
-                onChange={(e) => setForm({ ...form, notes: e.target.value })}
+                onChange={(e) => setForm({ ...form, notes: toEnDigits(e.target.value) })}
                 className="w-full px-3.5 py-2.5 text-sm border border-slate-200 rounded-xl focus:outline-none focus:border-blue-600"
               />
             </div>

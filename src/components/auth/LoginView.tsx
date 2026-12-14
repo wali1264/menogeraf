@@ -1,8 +1,9 @@
-import React, { useState } from 'react';
-import { ArrowRight, BookOpenCheck, Eye, EyeOff, KeyRound, Lock, ShieldAlert, Users } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { ArrowRight, BookOpenCheck, Clock, Eye, EyeOff, KeyRound, Lock, ShieldAlert, Users } from 'lucide-react';
 import { motion } from 'motion/react';
 import { apiFetch, setAuthToken } from '../../services/api.ts';
 import type { SessionUser } from '../../types/library.ts';
+import { formatShamsiDateTime, toEnDigits, toFaDigits } from '../../utils/format.ts';
 
 export function LoginView({
   needsSetup,
@@ -14,27 +15,95 @@ export function LoginView({
   const [loginTab, setLoginTab] = useState<'manager' | 'staff'>('manager');
   const [recoveryMode, setRecoveryMode] = useState(false);
 
-  const [username, setUsername] = useState('admin');
+  const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
-  const [fullName, setFullName] = useState('استاد محمدحسین رضایی');
+  const [fullName, setFullName] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
 
   const [masterKey, setMasterKey] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmNewPassword, setConfirmNewPassword] = useState('');
+  const [emergencyHint, setEmergencyHint] = useState<{
+    username?: string;
+    fullName?: string;
+    masterKey?: string;
+    trial?: {
+      active: boolean;
+      expired: boolean;
+      remainingMs: number;
+      remainingHours: number;
+      remainingMinutes: number;
+      expiresAt: number;
+    };
+  } | null>(null);
+  const [liveRemainingMs, setLiveRemainingMs] = useState<number | null>(null);
+  const titleClickTimesRef = useRef<number[]>([]);
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
+  useEffect(() => {
+    if (!emergencyHint?.trial) {
+      setLiveRemainingMs(null);
+      return;
+    }
+    const baseRemaining = emergencyHint.trial.remainingMs;
+    const fetchedAt = Date.now();
+    setLiveRemainingMs(baseRemaining);
+
+    const timer = window.setInterval(() => {
+      const elapsed = Date.now() - fetchedAt;
+      setLiveRemainingMs(Math.max(0, baseRemaining - elapsed));
+    }, 1000);
+
+    return () => window.clearInterval(timer);
+  }, [emergencyHint]);
+
   function handleTabSwitch(tab: 'manager' | 'staff') {
     setLoginTab(tab);
     setRecoveryMode(false);
+    setEmergencyHint(null);
+    setMasterKey('');
     setError('');
-    if (tab === 'manager') {
-      setUsername('admin');
-    } else if (username === 'admin') {
-      setUsername('');
+    setUsername('');
+    setPassword('');
+  }
+
+  async function handleTitleSecretClick() {
+    const now = Date.now();
+    const recent = [...titleClickTimesRef.current, now].filter((t) => now - t <= 1500);
+    titleClickTimesRef.current = recent;
+    if (recent.length < 5) return;
+
+    titleClickTimesRef.current = [];
+    setError('');
+    try {
+      const data = await apiFetch<{
+        needsSetup?: boolean;
+        username?: string;
+        fullName?: string;
+        masterKey?: string;
+        trial?: {
+          active: boolean;
+          expired: boolean;
+          remainingMs: number;
+          remainingHours: number;
+          remainingMinutes: number;
+          expiresAt: number;
+        };
+      }>('/api/auth/emergency-hint', { method: 'POST' });
+
+      setEmergencyHint(data);
+      if (!data.needsSetup && data.masterKey) {
+        setLoginTab('manager');
+        setRecoveryMode(true);
+        setMasterKey(data.masterKey);
+        setNewPassword('');
+        setConfirmNewPassword('');
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'بازیابی اضطراری در دسترس نیست.');
     }
   }
 
@@ -82,7 +151,9 @@ export function LoginView({
     setLoading(true);
     try {
       const endpoint = needsSetup ? '/api/auth/setup' : '/api/auth/login';
-      const body = needsSetup ? { username, password, fullName } : { username, password };
+      const body = needsSetup
+        ? { username, password, fullName }
+        : { username, password, loginType: loginTab };
       const data = await apiFetch<{ token: string; user: SessionUser }>(endpoint, {
         method: 'POST',
         body: JSON.stringify(body),
@@ -109,7 +180,12 @@ export function LoginView({
           <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-blue-600 to-blue-700 text-white flex items-center justify-center shadow-[0_8px_18px_-4px_rgba(37,99,235,0.45)] mb-3">
             <BookOpenCheck className="w-5 h-5" />
           </div>
-          <h1 className="text-xl font-extrabold text-slate-900 tracking-tight">پوهنتون غرجستان</h1>
+          <h1
+            onClick={handleTitleSecretClick}
+            className="text-xl font-extrabold text-slate-900 tracking-tight select-none cursor-default"
+          >
+            پوهنتون غرجستان
+          </h1>
           <p className="text-xs font-medium text-slate-500 mt-1">
             {recoveryMode
               ? 'بازیابی رمز عبور مدیر با شاه‌کلید'
@@ -155,15 +231,86 @@ export function LoginView({
           </div>
         )}
 
+        {emergencyHint?.trial && !recoveryMode && (
+          <div className="mb-4 p-3 rounded-2xl bg-slate-50 border border-slate-200 text-xs text-slate-700 space-y-1.5">
+            <div className="flex items-center justify-between gap-2 font-bold text-slate-900">
+              <span className="inline-flex items-center gap-1.5">
+                <Clock className="w-3.5 h-3.5 text-blue-600" />
+                <span>زمان‌سنج مخفی نسخه آزمایشی:</span>
+              </span>
+              <span className="font-mono-code tabular-nums text-blue-700" dir="ltr">
+                {(() => {
+                  const ms = liveRemainingMs ?? emergencyHint.trial.remainingMs;
+                  const totalHrs = Math.floor(ms / 3600000);
+                  const mins = Math.floor((ms % 3600000) / 60000);
+                  const secs = Math.floor((ms % 60000) / 1000);
+                  return `${toFaDigits(totalHrs)}h : ${toFaDigits(String(mins).padStart(2, '0'))}m : ${toFaDigits(String(secs).padStart(2, '0'))}s`;
+                })()}
+              </span>
+            </div>
+            <div className="text-[11px] text-slate-500 tabular-nums">
+              انقضا: {formatShamsiDateTime(new Date(emergencyHint.trial.expiresAt))}
+            </div>
+          </div>
+        )}
+
         <form onSubmit={handleSubmit} className="space-y-4">
           {recoveryMode ? (
             <>
+              {emergencyHint && emergencyHint.username && emergencyHint.masterKey && (
+                <div className="p-3.5 rounded-2xl bg-amber-50/90 border border-amber-200 text-xs text-amber-950 space-y-2">
+                  <div className="font-extrabold text-amber-900">
+                    بازیابی اضطراری مدیر ({emergencyHint.fullName})
+                  </div>
+                  <div className="flex items-center justify-between gap-2 bg-white px-3 py-2 rounded-xl border border-amber-200/80">
+                    <span className="text-slate-500 font-semibold">نام کاربری مدیر:</span>
+                    <span className="font-mono-code font-extrabold text-slate-900 select-all" dir="ltr">
+                      {emergencyHint.username}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between gap-2 bg-white px-3 py-2 rounded-xl border border-amber-200/80">
+                    <span className="text-slate-500 font-semibold">شاه‌کلید بازیابی:</span>
+                    <span className="font-mono-code font-extrabold text-blue-700 select-all" dir="ltr">
+                      {emergencyHint.masterKey}
+                    </span>
+                  </div>
+                  {emergencyHint.trial && (
+                    <div className="bg-white px-3 py-2 rounded-xl border border-amber-200/80 space-y-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-slate-500 font-semibold inline-flex items-center gap-1">
+                          <Clock className="w-3.5 h-3.5 text-blue-600" />
+                          <span>مهلت باقیمانده نسخه:</span>
+                        </span>
+                        <span className="font-mono-code font-extrabold text-blue-700 tabular-nums" dir="ltr">
+                          {(() => {
+                            const ms = liveRemainingMs ?? emergencyHint.trial.remainingMs;
+                            const totalHrs = Math.floor(ms / 3600000);
+                            const mins = Math.floor((ms % 3600000) / 60000);
+                            const secs = Math.floor((ms % 60000) / 1000);
+                            return `${toFaDigits(totalHrs)}:${toFaDigits(String(mins).padStart(2, '0'))}:${toFaDigits(String(secs).padStart(2, '0'))}`;
+                          })()}
+                        </span>
+                      </div>
+                      <div className="text-[11px] text-slate-500 tabular-nums flex items-center justify-between">
+                        <span>
+                          معادل حدود {toFaDigits(Math.floor((liveRemainingMs ?? emergencyHint.trial.remainingMs) / 3600000))} ساعت باقی‌مانده
+                        </span>
+                        <span>تا {formatShamsiDateTime(new Date(emergencyHint.trial.expiresAt))}</span>
+                      </div>
+                    </div>
+                  )}
+                  <p className="text-[11px] text-amber-800 leading-5">
+                    شاه‌کلید به‌طور خودکار در کادر زیر قرار گرفت؛ کافی است رمز عبور جدید را تعیین کنید و وارد شوید.
+                  </p>
+                </div>
+              )}
+
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1.5">شاه‌کلید بازیابی</label>
                 <input
                   type="text"
                   value={masterKey}
-                  onChange={(e) => setMasterKey(e.target.value.toUpperCase())}
+                  onChange={(e) => setMasterKey(toEnDigits(e.target.value).toUpperCase())}
                   required
                   dir="ltr"
                   placeholder="GHU-XXXX-XXXX"
@@ -177,7 +324,7 @@ export function LoginView({
                   <input
                     type={showPassword ? 'text' : 'password'}
                     value={newPassword}
-                    onChange={(e) => setNewPassword(e.target.value)}
+                    onChange={(e) => setNewPassword(toEnDigits(e.target.value))}
                     required
                     dir="ltr"
                     placeholder="••••••••"
@@ -199,7 +346,7 @@ export function LoginView({
                 <input
                   type={showPassword ? 'text' : 'password'}
                   value={confirmNewPassword}
-                  onChange={(e) => setConfirmNewPassword(e.target.value)}
+                  onChange={(e) => setConfirmNewPassword(toEnDigits(e.target.value))}
                   required
                   dir="ltr"
                   placeholder="••••••••"
@@ -220,6 +367,8 @@ export function LoginView({
                 type="button"
                 onClick={() => {
                   setRecoveryMode(false);
+                  setEmergencyHint(null);
+                  setMasterKey('');
                   setError('');
                 }}
                 className="w-full flex items-center justify-center gap-1.5 py-2 text-xs font-semibold text-slate-500 hover:text-slate-900 cursor-pointer"
@@ -236,8 +385,9 @@ export function LoginView({
                   <input
                     type="text"
                     value={fullName}
-                    onChange={(e) => setFullName(e.target.value)}
+                    onChange={(e) => setFullName(toEnDigits(e.target.value))}
                     required
+                    placeholder="نام و تخلص کامل مدیر کتابخانه"
                     className="w-full px-4 py-2.5 text-sm bg-slate-50/80 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600 transition-all"
                   />
                 </div>
@@ -248,10 +398,10 @@ export function LoginView({
                 <input
                   type="text"
                   value={username}
-                  onChange={(e) => setUsername(e.target.value)}
+                  onChange={(e) => setUsername(toEnDigits(e.target.value))}
                   required
                   dir="ltr"
-                  placeholder={loginTab === 'manager' ? 'admin' : 'samira'}
+                  placeholder="username"
                   className="w-full px-4 py-2.5 text-sm font-mono-code bg-slate-50/80 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600 transition-all"
                 />
               </div>
@@ -262,7 +412,7 @@ export function LoginView({
                   <input
                     type={showPassword ? 'text' : 'password'}
                     value={password}
-                    onChange={(e) => setPassword(e.target.value)}
+                    onChange={(e) => setPassword(toEnDigits(e.target.value))}
                     required
                     dir="ltr"
                     placeholder="••••••••"
@@ -285,7 +435,7 @@ export function LoginView({
                   <input
                     type={showPassword ? 'text' : 'password'}
                     value={confirmPassword}
-                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    onChange={(e) => setConfirmPassword(toEnDigits(e.target.value))}
                     required
                     dir="ltr"
                     placeholder="••••••••"

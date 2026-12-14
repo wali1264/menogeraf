@@ -1,8 +1,39 @@
 import crypto from 'node:crypto';
 import type { Request, Response, NextFunction } from 'express';
 import { db } from '../db/connection.ts';
+import { getLocalDateTime } from '../utils/validation.ts';
 
-const SESSION_SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
+let cachedSessionSecret: string | null = null;
+
+function getSessionSecret(): string {
+  const envSecret = (process.env.SESSION_SECRET || '').trim();
+  if (envSecret) return envSecret;
+  if (cachedSessionSecret) return cachedSessionSecret;
+
+  try {
+    db.exec(
+      'CREATE TABLE IF NOT EXISTS session_runtime (id INTEGER PRIMARY KEY CHECK (id = 1), signing_key TEXT NOT NULL)'
+    );
+    const row = db.prepare('SELECT signing_key FROM session_runtime WHERE id = 1').get() as
+      | { signing_key: string }
+      | undefined;
+    if (row?.signing_key) {
+      cachedSessionSecret = row.signing_key;
+      return cachedSessionSecret;
+    }
+    const generated = crypto.randomBytes(32).toString('hex');
+    db.prepare('INSERT OR IGNORE INTO session_runtime (id, signing_key) VALUES (1, ?)').run(generated);
+    const persisted = db.prepare('SELECT signing_key FROM session_runtime WHERE id = 1').get() as
+      | { signing_key: string }
+      | undefined;
+    cachedSessionSecret = persisted?.signing_key || generated;
+    return cachedSessionSecret;
+  } catch {
+    cachedSessionSecret = crypto.randomBytes(32).toString('hex');
+    return cachedSessionSecret;
+  }
+}
+
 const TOKEN_TTL_MS = 12 * 60 * 60 * 1000; // 12 hours
 
 export interface SessionUser {
@@ -41,7 +72,7 @@ export function createSessionToken(user: SessionUser): string {
     exp: Date.now() + TOKEN_TTL_MS,
   };
   const encoded = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
-  const sig = crypto.createHmac('sha256', SESSION_SECRET).update(encoded).digest('base64url');
+  const sig = crypto.createHmac('sha256', getSessionSecret()).update(encoded).digest('base64url');
   return `${encoded}.${sig}`;
 }
 
@@ -51,7 +82,7 @@ export function verifySessionToken(token: string): { uid: number; role: string; 
   const [encoded, sig] = parts;
   if (!encoded || !sig) return null;
 
-  const expectedSig = crypto.createHmac('sha256', SESSION_SECRET).update(encoded).digest('base64url');
+  const expectedSig = crypto.createHmac('sha256', getSessionSecret()).update(encoded).digest('base64url');
   const sigBuf = Buffer.from(sig);
   const expectedBuf = Buffer.from(expectedSig);
   if (sigBuf.length !== expectedBuf.length || !crypto.timingSafeEqual(sigBuf, expectedBuf)) {
@@ -145,8 +176,8 @@ export function recordAudit(
 ): void {
   try {
     db.prepare(
-      `INSERT INTO audit_logs (actor_id, actor_name, actor_role, action, entity_type, entity_id, details)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`
+      `INSERT INTO audit_logs (actor_id, actor_name, actor_role, action, entity_type, entity_id, details, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
     ).run(
       user?.id ?? null,
       user?.fullName ?? 'سیستم',
@@ -154,7 +185,8 @@ export function recordAudit(
       action,
       entityType,
       String(entityId),
-      details
+      details,
+      getLocalDateTime()
     );
   } catch {
     // Non-blocking audit logging

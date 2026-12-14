@@ -2,7 +2,14 @@ import React, { useEffect, useState } from 'react';
 import { Check, Copy, Eye, EyeOff, KeyRound, RefreshCw, ShieldCheck } from 'lucide-react';
 import { apiFetch } from '../../services/api.ts';
 import type { SessionUser } from '../../types/library.ts';
+import { toEnDigits } from '../../utils/format.ts';
 import { Modal } from '../common/UiPrimitives.tsx';
+
+const MASTER_KEY_EVENT = 'ghu-master-key-updated';
+
+function broadcastMasterKey(key: string) {
+  window.dispatchEvent(new CustomEvent<string>(MASTER_KEY_EVENT, { detail: key }));
+}
 
 export function ManagerMasterKeyBadge() {
   const [masterKey, setMasterKey] = useState('');
@@ -14,6 +21,13 @@ export function ManagerMasterKeyBadge() {
     apiFetch<{ masterKey: string }>('/api/auth/master-key')
       .then((res) => setMasterKey(res.masterKey))
       .catch(() => {});
+
+    const handleSync = (evt: Event) => {
+      const nextKey = (evt as CustomEvent<string>).detail;
+      if (nextKey) setMasterKey(nextKey);
+    };
+    window.addEventListener(MASTER_KEY_EVENT, handleSync);
+    return () => window.removeEventListener(MASTER_KEY_EVENT, handleSync);
   }, []);
 
   async function handleCopy() {
@@ -33,6 +47,7 @@ export function ManagerMasterKeyBadge() {
       const res = await apiFetch<{ masterKey: string }>('/api/auth/master-key/regenerate', { method: 'POST' });
       setMasterKey(res.masterKey);
       setRevealed(true);
+      broadcastMasterKey(res.masterKey);
     } catch {
       // Ignore transient error
     } finally {
@@ -161,6 +176,7 @@ export function SecurityModal({
     try {
       const res = await apiFetch<{ masterKey: string }>('/api/auth/master-key/regenerate', { method: 'POST' });
       setMasterKey(res.masterKey);
+      broadcastMasterKey(res.masterKey);
     } catch {
       // Ignore transient error
     } finally {
@@ -191,7 +207,7 @@ export function SecurityModal({
                 required
                 dir="ltr"
                 value={currentPassword}
-                onChange={(e) => setCurrentPassword(e.target.value)}
+                onChange={(e) => setCurrentPassword(toEnDigits(e.target.value))}
                 className="w-full pl-10 pr-3.5 py-2.5 text-sm font-mono-code border border-slate-200 rounded-xl focus:outline-none focus:border-blue-600"
               />
               <button
@@ -212,7 +228,7 @@ export function SecurityModal({
               required
               dir="ltr"
               value={newPassword}
-              onChange={(e) => setNewPassword(e.target.value)}
+              onChange={(e) => setNewPassword(toEnDigits(e.target.value))}
               className="w-full px-3.5 py-2.5 text-sm font-mono-code border border-slate-200 rounded-xl focus:outline-none focus:border-blue-600"
             />
           </div>
@@ -224,7 +240,7 @@ export function SecurityModal({
               required
               dir="ltr"
               value={confirmPassword}
-              onChange={(e) => setConfirmPassword(e.target.value)}
+              onChange={(e) => setConfirmPassword(toEnDigits(e.target.value))}
               className="w-full px-3.5 py-2.5 text-sm font-mono-code border border-slate-200 rounded-xl focus:outline-none focus:border-blue-600"
             />
           </div>
