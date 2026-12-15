@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { db } from '../../db/connection.ts';
-import { recordAudit, requireAuth, requireRole, type AuthenticatedRequest } from '../../security/auth.ts';
+import { recordAudit, requireAccess, requireAuth, type AuthenticatedRequest } from '../../security/auth.ts';
 import {
   cleanString,
   getLocalDateTime,
@@ -13,7 +13,11 @@ import { syncReservations } from './reservations.ts';
 
 export const booksRouter = Router();
 
-booksRouter.get('/', requireAuth, (req, res) => {
+booksRouter.get(
+  '/',
+  requireAuth,
+  requireAccess({ anyModule: ['books', 'reservations', 'loans', 'dashboard', 'reports'] }),
+  (req, res) => {
   syncReservations();
   const q = cleanString(req.query.q, 100);
   const faculty = cleanString(req.query.faculty, 80);
@@ -48,7 +52,7 @@ booksRouter.get('/', requireAuth, (req, res) => {
   res.json({ books: rows });
 });
 
-booksRouter.post('/', requireAuth, (req: AuthenticatedRequest, res) => {
+booksRouter.post('/', requireAuth, requireAccess({ anyModule: ['books'], permission: 'create' }), (req: AuthenticatedRequest, res) => {
   try {
     const title = requireNonEmptyString(req.body?.title, 'عنوان کتاب', 200);
     const author = requireNonEmptyString(req.body?.author, 'نام نویسنده', 160);
@@ -120,7 +124,7 @@ booksRouter.post('/', requireAuth, (req: AuthenticatedRequest, res) => {
   }
 });
 
-booksRouter.put('/:id', requireAuth, (req: AuthenticatedRequest, res) => {
+booksRouter.put('/:id', requireAuth, requireAccess({ anyModule: ['books'], permission: 'edit' }), (req: AuthenticatedRequest, res) => {
   try {
     const id = parsePositiveInt(req.params.id, 'شناسه کتاب', 1);
     const existing = db.prepare('SELECT * FROM books WHERE id = ?').get(id);
@@ -219,7 +223,7 @@ booksRouter.put('/:id', requireAuth, (req: AuthenticatedRequest, res) => {
   }
 });
 
-booksRouter.delete('/:id', requireAuth, requireRole('manager'), (req: AuthenticatedRequest, res) => {
+booksRouter.delete('/:id', requireAuth, requireAccess({ anyModule: ['books'], permission: 'delete' }), (req: AuthenticatedRequest, res) => {
   try {
     const id = parsePositiveInt(req.params.id, 'شناسه کتاب', 1);
     const book = db.prepare('SELECT id, title FROM books WHERE id = ?').get(id) as

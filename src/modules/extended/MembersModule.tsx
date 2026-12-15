@@ -15,12 +15,13 @@ import {
   UserPlus,
   Users,
 } from 'lucide-react';
-import { FACULTIES } from '../../config/modules.ts';
+import { useAppConfig } from '../../context/AppConfigContext.tsx';
 import { apiFetch } from '../../services/api.ts';
 import type { Member, MemberProfile, SessionUser } from '../../types/library.ts';
-import { formatFaNumber, formatShamsiDate, sanitizeNumericInput, toEnDigits, toFaDigits } from '../../utils/format.ts';
+import { addLocalDaysIso, formatFaNumber, formatShamsiDate, sanitizeNumericInput, toEnDigits, toFaDigits } from '../../utils/format.ts';
 import {
   BarcodeGraphic,
+  ConfirmDeleteModal,
   EmptyState,
   MiniStatCard,
   Modal,
@@ -40,6 +41,22 @@ export function MembersModule({
   currentUser: SessionUser;
   onQuickLoan?: (member: Member) => void;
 }) {
+  const { activeFacultyNames, settings } = useAppConfig();
+  const canCreate = currentUser.isAdmin || currentUser.permissions.create;
+  const canEdit = currentUser.isAdmin || currentUser.permissions.edit;
+  const canDelete = currentUser.isAdmin || currentUser.permissions.delete;
+
+  function getDefaultMaxLoans(memberType: Member['member_type']): string {
+    if (memberType === 'استاد') return String(Number(settings.default_max_loans_professor) || 6);
+    if (memberType === 'کارمند علمی') return String(Number(settings.default_max_loans_staff) || 4);
+    return String(Number(settings.default_max_loans_student) || 3);
+  }
+
+  function getDefaultExpiryDate(): string {
+    const days = Number(settings.default_member_validity_days);
+    return addLocalDaysIso(Number.isFinite(days) && days >= 30 ? days : 365);
+  }
+
   const [members, setMembers] = useState<Member[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
@@ -56,7 +73,7 @@ export function MembersModule({
     member_code: '',
     full_name: '',
     member_type: 'محصل' as Member['member_type'],
-    faculty: FACULTIES[0] as string,
+    faculty: activeFacultyNames[0] || '',
     semester_or_rank: '',
     phone: '',
     email: '',
@@ -64,8 +81,13 @@ export function MembersModule({
     expiry_date: '',
     status: 'فعال' as Member['status'],
   });
+  const [maxLoansEdited, setMaxLoansEdited] = useState(false);
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState('');
+
+  // Delete confirmation
+  const [pendingDelete, setPendingDelete] = useState<Member | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   // Printable Membership Card Modal
   const [cardMember, setCardMember] = useState<Member | null>(null);
@@ -122,18 +144,33 @@ export function MembersModule({
     });
   }, [members, search, statusFilter, facultyFilter, typeFilter]);
 
+  const filterFaculties = useMemo(() => {
+    const set = new Set(activeFacultyNames);
+    members.forEach((m) => {
+      if (m.faculty) set.add(m.faculty);
+    });
+    return Array.from(set);
+  }, [activeFacultyNames, members]);
+
+  const formFaculties = useMemo(() => {
+    const set = new Set(activeFacultyNames);
+    if (form.faculty) set.add(form.faculty);
+    return Array.from(set);
+  }, [activeFacultyNames, form.faculty]);
+
   function openNewModal() {
     setEditingMember(null);
+    setMaxLoansEdited(false);
     setForm({
       member_code: '',
       full_name: '',
       member_type: 'محصل',
-      faculty: FACULTIES[0],
+      faculty: activeFacultyNames[0] || '',
       semester_or_rank: '',
       phone: '',
       email: '',
-      max_loans: '',
-      expiry_date: '',
+      max_loans: getDefaultMaxLoans('محصل'),
+      expiry_date: getDefaultExpiryDate(),
       status: 'فعال',
     });
     setFormError('');
@@ -142,6 +179,7 @@ export function MembersModule({
 
   function openEditModal(member: Member) {
     setEditingMember(member);
+    setMaxLoansEdited(true);
     setForm({
       member_code: member.member_code,
       full_name: member.full_name,
@@ -179,6 +217,10 @@ export function MembersModule({
     const maxLoansNum = Number(form.max_loans);
     if (!form.max_loans || !Number.isInteger(maxLoansNum) || maxLoansNum < 1 || maxLoansNum > 20) {
       setFormError('سقف مجاز امانت باید عددی بین ۱ تا ۲۰ جلد باشد.');
+      return;
+    }
+    if (editingMember && !form.expiry_date.trim()) {
+      setFormError('در حالت ویرایش، انتخاب تاریخ انقضای عضویت الزامی است.');
       return;
     }
 
@@ -248,7 +290,8 @@ export function MembersModule({
 
   async function toggleStatus(m: Member) {
     if (m.status === 'منقضی') {
-      await handleRenewMembership(m, 365);
+      const defaultDays = Number(settings.default_member_validity_days);
+      await handleRenewMembership(m, Number.isFinite(defaultDays) && defaultDays >= 30 ? defaultDays : 365);
       return;
     }
     const next = m.status === 'فعال' ? 'تعلیق' : 'فعال';
@@ -264,14 +307,21 @@ export function MembersModule({
     }
   }
 
-  async function handleDelete(id: number) {
+  async function confirmDelete() {
+    if (!pendingDelete) return;
+    setDeleting(true);
     setError('');
     try {
-      await apiFetch(`/api/extended/members/${id}`, { method: 'DELETE' });
-      if (profile?.member.id === id) setProfile(null);
+      await apiFetch(`/api/extended/members/${pendingDelete.id}`, { method: 'DELETE' });
+      if (profile?.member.id === pendingDelete.id) setProfile(null);
+      setNotice(`پرونده عضو «${pendingDelete.full_name}» با موفقیت حذف شد.`);
+      setPendingDelete(null);
       await loadMembers();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'خطا در حذف عضو');
+      setPendingDelete(null);
+    } finally {
+      setDeleting(false);
     }
   }
 
@@ -283,7 +333,7 @@ export function MembersModule({
       {/* Main table print letterhead (suppressed while printing a single membership card) */}
       <div className={cardMember ? 'no-print' : ''}>
         <PrintLetterhead
-          reportTitle="فهرست اعضای رسمی کتابخانه مرکزی پوهنتون غرجستان"
+          reportTitle={`فهرست اعضای رسمی ${settings.library_name || 'کتابخانه مرکزی پوهنتون غرجستان'}`}
           subtitle={`پوهنځی: ${facultyFilter} · نوع عضویت: ${typeFilter} · تعداد: ${toFaDigits(filteredMembers.length)}`}
         />
       </div>
@@ -294,7 +344,7 @@ export function MembersModule({
           <div className="w-[420px] border-2 border-blue-700 rounded-2xl p-6 space-y-4">
             <div className="flex items-start justify-between border-b-2 border-slate-200 pb-3">
               <div>
-                <div className="text-base font-extrabold text-blue-700">پوهنتون غرجستان</div>
+                <div className="text-base font-extrabold text-blue-700">{settings.library_name || 'پوهنتون غرجستان'}</div>
                 <div className="text-xs font-bold text-slate-600 mt-0.5">کارت رسمی عضویت کتابخانه مرکزی</div>
               </div>
               <div className="text-left font-mono-code text-xs font-extrabold text-blue-700">
@@ -388,7 +438,7 @@ export function MembersModule({
             className="px-3.5 py-2.5 text-sm font-medium bg-white border border-slate-200 rounded-xl focus:outline-none focus:border-blue-600"
           >
             <option value="همه">همه پوهنځی‌ها</option>
-            {FACULTIES.map((f) => (
+            {filterFaculties.map((f) => (
               <option key={f} value={f}>
                 {f}
               </option>
@@ -424,16 +474,18 @@ export function MembersModule({
               پاک‌کردن فیلترها
             </button>
           )}
-          <PrintButton label="چاپ لیست اعضا" />
-          <button
-            type="button"
-            onClick={openNewModal}
-            data-help="members.btn.create"
-            className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-bold rounded-xl btn-3d-primary cursor-pointer whitespace-nowrap"
-          >
-            <UserPlus className="w-4 h-4" />
-            <span>ثبت عضو جدید</span>
-          </button>
+          <PrintButton label="چاپ لیست اعضا" helpId="members.print" />
+          {canCreate && (
+            <button
+              type="button"
+              onClick={openNewModal}
+              data-help="members.btn.create"
+              className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-bold rounded-xl btn-3d-primary cursor-pointer whitespace-nowrap"
+            >
+              <UserPlus className="w-4 h-4" />
+              <span>ثبت عضو جدید</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -455,8 +507,8 @@ export function MembersModule({
         <EmptyState
           title="عضوی با این مشخصات یافت نشد"
           description="محصلین و استادان پوهنتون غرجستان را عضو کتابخانه کنید تا امکان امانت کتاب داشته باشند."
-          actionLabel="ثبت عضو جدید"
-          onAction={openNewModal}
+          actionLabel={canCreate ? 'ثبت عضو جدید' : undefined}
+          onAction={canCreate ? openNewModal : undefined}
           actionHelpId="members.btn.create"
         />
       ) : (
@@ -558,32 +610,36 @@ export function MembersModule({
                         >
                           <CreditCard className="w-4 h-4" />
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => openEditModal(m)}
-                          data-help="members.action.edit"
-                          title="ویرایش مشخصات عضو"
-                          className="p-2 text-slate-500 hover:text-blue-600 hover:bg-blue-50 rounded-lg cursor-pointer"
-                        >
-                          <Edit3 className="w-4 h-4" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => toggleStatus(m)}
-                          disabled={renewingId === m.id}
-                          data-help="members.action.toggleStatus"
-                          className="px-2.5 py-1.5 text-xs font-semibold text-slate-700 bg-slate-100 rounded-lg hover:bg-slate-200 cursor-pointer whitespace-nowrap"
-                        >
-                          {m.status === 'منقضی'
-                            ? 'تمدید ۱ ساله'
-                            : m.status === 'فعال'
-                            ? 'تعلیق'
-                            : 'فعال‌سازی'}
-                        </button>
-                        {currentUser.role === 'manager' && (
+                        {canEdit && (
                           <button
                             type="button"
-                            onClick={() => handleDelete(m.id)}
+                            onClick={() => openEditModal(m)}
+                            data-help="members.action.edit"
+                            title="ویرایش مشخصات عضو"
+                            className="p-2 text-slate-500 hover:text-blue-600 hover:bg-blue-50 rounded-lg cursor-pointer"
+                          >
+                            <Edit3 className="w-4 h-4" />
+                          </button>
+                        )}
+                        {(m.status === 'منقضی' ? canCreate || canEdit : canEdit) && (
+                          <button
+                            type="button"
+                            onClick={() => toggleStatus(m)}
+                            disabled={renewingId === m.id}
+                            data-help="members.action.toggleStatus"
+                            className="px-2.5 py-1.5 text-xs font-semibold text-slate-700 bg-slate-100 rounded-lg hover:bg-slate-200 cursor-pointer whitespace-nowrap"
+                          >
+                            {m.status === 'منقضی'
+                              ? 'تمدید اعتبار'
+                              : m.status === 'فعال'
+                              ? 'تعلیق'
+                              : 'فعال‌سازی'}
+                          </button>
+                        )}
+                        {canDelete && (
+                          <button
+                            type="button"
+                            onClick={() => setPendingDelete(m)}
                             data-help="members.action.delete"
                             title="حذف عضو"
                             className="p-2 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg cursor-pointer"
@@ -641,7 +697,14 @@ export function MembersModule({
               <label className="block text-xs font-bold text-slate-700 mb-1.5">نوع عضویت</label>
               <select
                 value={form.member_type}
-                onChange={(e) => setForm({ ...form, member_type: e.target.value as Member['member_type'] })}
+                onChange={(e) => {
+                  const nextType = e.target.value as Member['member_type'];
+                  setForm({
+                    ...form,
+                    member_type: nextType,
+                    max_loans: !editingMember && !maxLoansEdited ? getDefaultMaxLoans(nextType) : form.max_loans,
+                  });
+                }}
                 className="w-full px-3.5 py-2.5 text-sm border border-slate-200 rounded-xl focus:outline-none focus:border-blue-600"
               >
                 <option value="محصل">محصل</option>
@@ -656,7 +719,7 @@ export function MembersModule({
                 onChange={(e) => setForm({ ...form, faculty: e.target.value })}
                 className="w-full px-3.5 py-2.5 text-sm border border-slate-200 rounded-xl focus:outline-none focus:border-blue-600"
               >
-                {FACULTIES.map((f) => (
+                {formFaculties.map((f) => (
                   <option key={f} value={f}>
                     {f}
                   </option>
@@ -681,7 +744,10 @@ export function MembersModule({
                 dir="ltr"
                 required
                 value={form.max_loans}
-                onChange={(e) => setForm({ ...form, max_loans: sanitizeNumericInput(e.target.value) })}
+                onChange={(e) => {
+                  setMaxLoansEdited(true);
+                  setForm({ ...form, max_loans: sanitizeNumericInput(e.target.value) });
+                }}
                 placeholder="مثلاً 3 جلد"
                 className="w-full px-3.5 py-2.5 text-sm font-mono-code tabular-nums border border-slate-200 rounded-xl focus:outline-none focus:border-blue-600"
               />
@@ -707,10 +773,13 @@ export function MembersModule({
               />
             </div>
             <div data-help="members.form.expiryDate">
-              <label className="block text-xs font-bold text-slate-700 mb-1.5">تاریخ انقضای عضویت (اختیاری)</label>
+              <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                تاریخ انقضای عضویت {editingMember ? '*' : '(اختیاری)'}
+              </label>
               <input
                 type="date"
                 dir="ltr"
+                required={Boolean(editingMember)}
                 value={form.expiry_date}
                 onChange={(e) => setForm({ ...form, expiry_date: toEnDigits(e.target.value) })}
                 className="w-full px-3.5 py-2.5 text-sm font-mono-code border border-slate-200 rounded-xl focus:outline-none focus:border-blue-600"
@@ -820,7 +889,7 @@ export function MembersModule({
                   <span className="px-3 py-2 text-xs font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded-xl">
                     عضو تعلیق است — برای استفاده مجدد ابتدا رفع تعلیق کنید
                   </span>
-                ) : (
+                ) : (canCreate || canEdit) ? (
                   <>
                     <button
                       type="button"
@@ -843,7 +912,7 @@ export function MembersModule({
                       <span>تمدید ۱ سال</span>
                     </button>
                   </>
-                )}
+                ) : null}
               </div>
             </div>
 
@@ -1009,7 +1078,7 @@ export function MembersModule({
             <div className="border-2 border-blue-600 rounded-2xl p-5 bg-gradient-to-br from-slate-50 to-blue-50/40 shadow-sm space-y-4">
               <div className="flex items-center justify-between pb-3 border-b border-slate-200">
                 <div>
-                  <div className="text-sm font-extrabold text-blue-700">پوهنتون غرجستان</div>
+                  <div className="text-sm font-extrabold text-blue-700">{settings.library_name || 'پوهنتون غرجستان'}</div>
                   <div className="text-xs text-slate-600">کارت عضویت کتابخانه مرکزی</div>
                 </div>
                 <div className="font-mono-code text-xs font-bold text-blue-700">{cardMember.member_code}</div>
@@ -1057,6 +1126,19 @@ export function MembersModule({
           </div>
         )}
       </Modal>
+
+      <ConfirmDeleteModal
+        open={Boolean(pendingDelete)}
+        title="تایید حذف پرونده عضو"
+        message={
+          pendingDelete
+            ? `آیا از حذف دائمی پرونده عضو «${pendingDelete.full_name}» (${pendingDelete.member_code}) اطمینان دارید؟ اعضایی که دارای سابقه امانت، جریمه پرداخت‌نشده یا رزرو فعال باشند قابل حذف نیستند.`
+            : ''
+        }
+        deleting={deleting}
+        onCancel={() => setPendingDelete(null)}
+        onConfirm={confirmDelete}
+      />
     </div>
   );
 }

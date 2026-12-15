@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { db } from '../../db/connection.ts';
-import { recordAudit, requireAuth, requireRole, type AuthenticatedRequest } from '../../security/auth.ts';
+import { recordAudit, requireAccess, requireAuth, type AuthenticatedRequest } from '../../security/auth.ts';
 import {
   cleanString,
   getLocalDateTime,
@@ -50,7 +50,7 @@ function assertNoShiftOverlap(
   }
 }
 
-shiftsRouter.get('/', requireAuth, (req, res) => {
+shiftsRouter.get('/', requireAuth, requireAccess({ anyModule: ['shifts', 'dashboard'] }), (req, res) => {
   const date = cleanString(req.query.date, 20);
   const status = cleanString(req.query.status, 30);
 
@@ -76,7 +76,11 @@ shiftsRouter.get('/', requireAuth, (req, res) => {
   res.json({ shifts: rows });
 });
 
-shiftsRouter.post('/', requireAuth, requireRole('manager'), (req: AuthenticatedRequest, res) => {
+shiftsRouter.post(
+  '/',
+  requireAuth,
+  requireAccess({ anyModule: ['shifts'], permission: 'manage_staff' }),
+  (req: AuthenticatedRequest, res) => {
   try {
     const employeeId = parsePositiveInt(req.body?.employee_id, 'کارمند', 1);
     const employee = db.prepare('SELECT id, full_name FROM employees WHERE id = ? AND is_active = 1').get(employeeId) as
@@ -130,7 +134,11 @@ shiftsRouter.post('/', requireAuth, requireRole('manager'), (req: AuthenticatedR
   }
 });
 
-shiftsRouter.put('/:id', requireAuth, requireRole('manager'), (req: AuthenticatedRequest, res) => {
+shiftsRouter.put(
+  '/:id',
+  requireAuth,
+  requireAccess({ anyModule: ['shifts'], permission: 'manage_staff' }),
+  (req: AuthenticatedRequest, res) => {
   try {
     const id = parsePositiveInt(req.params.id, 'شناسه شیفت', 1);
     const existing = db.prepare('SELECT id, employee_id FROM shifts WHERE id = ?').get(id) as
@@ -192,7 +200,11 @@ shiftsRouter.put('/:id', requireAuth, requireRole('manager'), (req: Authenticate
   }
 });
 
-shiftsRouter.patch('/:id/status', requireAuth, (req: AuthenticatedRequest, res) => {
+shiftsRouter.patch(
+  '/:id/status',
+  requireAuth,
+  requireAccess({ anyModule: ['shifts'], anyPermission: ['manage_staff', 'edit', 'create'] }),
+  (req: AuthenticatedRequest, res) => {
   try {
     const id = parsePositiveInt(req.params.id, 'شناسه شیفت', 1);
     const status = parseEnum(req.body?.status, SHIFT_STATUSES, 'وضعیت شیفت');
@@ -234,8 +246,16 @@ shiftsRouter.patch('/:id/status', requireAuth, (req: AuthenticatedRequest, res) 
   }
 });
 
-shiftsRouter.delete('/:id', requireAuth, requireRole('manager'), (req: AuthenticatedRequest, res) => {
+shiftsRouter.delete(
+  '/:id',
+  requireAuth,
+  requireAccess({ anyModule: ['shifts'], permission: 'manage_staff' }),
+  (req: AuthenticatedRequest, res) => {
   try {
+    if (!req.user?.isAdmin && !req.user?.permissions.delete) {
+      res.status(403).json({ error: 'شما مجوز حذف شیفت‌های کاری را ندارید.' });
+      return;
+    }
     const id = parsePositiveInt(req.params.id, 'شناسه شیفت', 1);
     const existing = db.prepare('SELECT id FROM shifts WHERE id = ?').get(id);
     if (!existing) {

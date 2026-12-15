@@ -1,4 +1,4 @@
-import type { ModuleId } from '../types/library.ts';
+import type { ModuleId, UserPermissions } from '../types/library.ts';
 
 export interface ModuleConfig {
   id: ModuleId;
@@ -17,17 +17,57 @@ export const FACULTIES = [
   'عمومی و روش تحقیق',
 ] as const;
 
-export const ROLE_LABELS: Record<'manager' | 'librarian' | 'assistant', string> = {
+export const ROLE_LABELS: Record<string, string> = {
   manager: 'مدیر کتابخانه',
   librarian: 'کتابدار مسئول',
   assistant: 'همکار اجرایی',
 };
 
+export interface PermissionMeta {
+  key: keyof UserPermissions;
+  label: string;
+  description: string;
+  adminOnlyAssign?: boolean;
+}
+
+export const PERMISSION_DEFINITIONS: PermissionMeta[] = [
+  {
+    key: 'create',
+    label: 'ثبت و ایجاد رکورد',
+    description: 'اجازه ثبت کتاب، عضو، امانت، رزرو، مراجعه‌کننده یا جریمه جدید در بخش‌های مجاز',
+  },
+  {
+    key: 'edit',
+    label: 'ویرایش و تغییر وضعیت',
+    description: 'اجازه ویرایش مشخصات، تمدید امانت، ثبت برگشت یا دریافت پرداخت جریمه',
+  },
+  {
+    key: 'delete',
+    label: 'حذف رکوردها',
+    description: 'اجازه حذف کتاب، عضو، رزرو، مراجعه‌کننده، امانت یا جریمه در بخش‌های مجاز',
+  },
+  {
+    key: 'waive_fines',
+    label: 'بخشودگی جریمه مالی',
+    description: 'اجازه بخشش جریمه‌های تاخیر و خسارت بدون دریافت وجه',
+  },
+  {
+    key: 'manage_staff',
+    label: 'مدیریت کارمندان و شیفت‌ها',
+    description: 'اجازه ثبت یا ویرایش پرونده پرسنل غیرمدیر و برنامه‌ریزی شیفت‌های کاری',
+  },
+  {
+    key: 'manage_settings',
+    label: 'تنظیمات کلان و بکاپ',
+    description: 'اجازه تغییر قوانین، پوهنځی‌ها، نقش‌ها، بکاپ دیتابیس و مشاهده گزارش ممیزی',
+    adminOnlyAssign: true,
+  },
+];
+
 /**
  * Central Feature Registry:
  * Separating 'core' (Professor's 5 requested modules + dashboard)
  * from 'extended' (Recommended full version modules).
- * Removing any extended module requires only deleting its module folder and removing its entry below.
  */
 export const MODULE_REGISTRY: ModuleConfig[] = [
   {
@@ -106,6 +146,6 @@ export const MODULE_REGISTRY: ModuleConfig[] = [
     title: 'پشتیبان‌گیری و تنظیمات',
     shortTitle: 'تنظیمات و بکاپ',
     group: 'extended',
-    description: 'تهیه نسخه پشتیبان SQLite، گزارش سوابق فعالیت و قوانین سیستم',
+    description: 'تهیه نسخه پشتیبان SQLite، پوهنځی‌ها، نقش‌ها و قوانین سیستم',
   },
 ];

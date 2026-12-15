@@ -5,17 +5,19 @@ import {
   BookmarkPlus,
   CheckCircle2,
   Clock,
+  Edit3,
   Layers,
   Search,
   Sparkles,
   Trash2,
   XCircle,
 } from 'lucide-react';
-import { FACULTIES } from '../../config/modules.ts';
+import { useAppConfig } from '../../context/AppConfigContext.tsx';
 import { apiFetch } from '../../services/api.ts';
 import type { Book, Member, Reservation, SessionUser } from '../../types/library.ts';
 import { formatShamsiDate, formatShamsiDateTime, toEnDigits, toFaDigits } from '../../utils/format.ts';
 import {
+  ConfirmDeleteModal,
   EmptyState,
   MiniStatCard,
   Modal,
@@ -34,8 +36,13 @@ export function ReservationsModule({
   currentUser: SessionUser;
   preselectedBook: Book | null;
   onClearPreselected: () => void;
-  onIssueLoan: (reservation: Reservation) => void;
+  onIssueLoan?: (reservation: Reservation) => void;
 }) {
+  const { activeFacultyNames } = useAppConfig();
+  const canCreate = currentUser.isAdmin || currentUser.permissions.create;
+  const canEdit = currentUser.isAdmin || currentUser.permissions.edit;
+  const canDelete = currentUser.isAdmin || currentUser.permissions.delete;
+
   const [reservations, setReservations] = useState<Reservation[]>([]);
   const [books, setBooks] = useState<Book[]>([]);
   const [members, setMembers] = useState<Member[]>([]);
@@ -46,16 +53,21 @@ export function ReservationsModule({
   const [error, setError] = useState('');
 
   const [modalOpen, setModalOpen] = useState(false);
+  const [editingReservation, setEditingReservation] = useState<Reservation | null>(null);
   const [form, setForm] = useState({
     book_id: '',
     requester_name: '',
     requester_code: '',
-    faculty: FACULTIES[0] as string,
+    faculty: '',
     phone: '',
+    expires_at: '',
     notes: '',
   });
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState('');
+
+  const [pendingDelete, setPendingDelete] = useState<Reservation | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   async function loadData() {
     setLoading(true);
@@ -82,15 +94,17 @@ export function ReservationsModule({
 
   useEffect(() => {
     if (preselectedBook) {
+      setEditingReservation(null);
       setForm((prev) => ({
         ...prev,
         book_id: String(preselectedBook.id),
+        faculty: prev.faculty || activeFacultyNames[0] || '',
       }));
       setFormError('');
       setModalOpen(true);
       onClearPreselected();
     }
-  }, [preselectedBook, onClearPreselected]);
+  }, [preselectedBook, onClearPreselected, activeFacultyNames]);
 
   const counts = useMemo(() => {
     return {
@@ -138,36 +152,83 @@ export function ReservationsModule({
       .slice(0, 5);
   }, [members, memberQuery]);
 
+  const formFaculties = useMemo(() => {
+    if (!form.faculty || activeFacultyNames.includes(form.faculty)) return activeFacultyNames;
+    return [form.faculty, ...activeFacultyNames];
+  }, [activeFacultyNames, form.faculty]);
+
   function openNewModal() {
+    setEditingReservation(null);
     setMemberQuery('');
     setForm({
       book_id: '',
       requester_name: '',
       requester_code: '',
-      faculty: FACULTIES[0],
+      faculty: activeFacultyNames[0] || '',
       phone: '',
+      expires_at: '',
       notes: '',
     });
     setFormError('');
     setModalOpen(true);
   }
 
-  async function handleCreate(e: React.FormEvent) {
+  function openEditModal(res: Reservation) {
+    setEditingReservation(res);
+    setMemberQuery('');
+    setForm({
+      book_id: String(res.book_id),
+      requester_name: res.requester_name,
+      requester_code: res.requester_code,
+      faculty: res.faculty,
+      phone: res.phone || '',
+      expires_at: res.expires_at ? res.expires_at.slice(0, 10) : '',
+      notes: res.notes || '',
+    });
+    setFormError('');
+    setModalOpen(true);
+  }
+
+  async function handleSave(e: React.FormEvent) {
     e.preventDefault();
     setFormError('');
     setSaving(true);
     try {
-      await apiFetch('/api/reservations', {
-        method: 'POST',
-        body: JSON.stringify({
-          ...form,
-          book_id: Number(form.book_id),
-        }),
-      });
+      if (editingReservation) {
+        await apiFetch(`/api/reservations/${editingReservation.id}`, {
+          method: 'PUT',
+          body: JSON.stringify({
+            requester_name: form.requester_name,
+            requester_code: form.requester_code,
+            faculty: form.faculty,
+            phone: form.phone,
+            expires_at: form.expires_at,
+            notes: form.notes,
+          }),
+        });
+      } else {
+        await apiFetch('/api/reservations', {
+          method: 'POST',
+          body: JSON.stringify({
+            book_id: Number(form.book_id),
+            requester_name: form.requester_name,
+            requester_code: form.requester_code,
+            faculty: form.faculty,
+            phone: form.phone,
+            notes: form.notes,
+          }),
+        });
+      }
       setModalOpen(false);
       await loadData();
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : 'خطا در ثبت رزرو کتاب');
+      setFormError(
+        err instanceof Error
+          ? err.message
+          : editingReservation
+            ? 'خطا در ویرایش درخواست رزرو'
+            : 'خطا در ثبت رزرو کتاب'
+      );
     } finally {
       setSaving(false);
     }
@@ -185,12 +246,19 @@ export function ReservationsModule({
     }
   }
 
-  async function handleDelete(id: number) {
+  async function confirmDelete() {
+    if (!pendingDelete) return;
+    setDeleting(true);
+    setError('');
     try {
-      await apiFetch(`/api/reservations/${id}`, { method: 'DELETE' });
+      await apiFetch(`/api/reservations/${pendingDelete.id}`, { method: 'DELETE' });
+      setPendingDelete(null);
       await loadData();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'خطا در حذف رزرو');
+      setPendingDelete(null);
+    } finally {
+      setDeleting(false);
     }
   }
 
@@ -282,15 +350,17 @@ export function ReservationsModule({
             </button>
           )}
           <PrintButton label="چاپ لیست" />
-          <button
-            type="button"
-            data-help="reservations.btn.create"
-            onClick={openNewModal}
-            className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-bold rounded-xl btn-3d-primary cursor-pointer whitespace-nowrap"
-          >
-            <BookmarkPlus className="w-4 h-4" />
-            <span>ثبت رزرو</span>
-          </button>
+          {canCreate && (
+            <button
+              type="button"
+              data-help="reservations.btn.create"
+              onClick={openNewModal}
+              className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-bold rounded-xl btn-3d-primary cursor-pointer whitespace-nowrap"
+            >
+              <BookmarkPlus className="w-4 h-4" />
+              <span>ثبت رزرو</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -306,8 +376,8 @@ export function ReservationsModule({
         <EmptyState
           title="درخواستی با این مشخصات یافت نشد"
           description="می‌توانید فیلتر وضعیت را تغییر دهید یا یک رزرو جدید در صف انتظار ثبت کنید."
-          actionLabel="ثبت رزرو"
-          onAction={openNewModal}
+          actionLabel={canCreate ? 'ثبت رزرو' : undefined}
+          onAction={canCreate ? openNewModal : undefined}
           actionHelpId="reservations.btn.create"
         />
       ) : (
@@ -368,7 +438,7 @@ export function ReservationsModule({
                     </td>
                     <td className="no-print py-4 px-5">
                       <div className="flex items-center justify-end gap-1.5">
-                        {r.status === 'در صف انتظار' && (
+                        {r.status === 'در صف انتظار' && (canCreate || canEdit) && (
                           <button
                             type="button"
                             data-help="reservations.action.markReady"
@@ -385,7 +455,7 @@ export function ReservationsModule({
                             <span>آماده شد</span>
                           </button>
                         )}
-                        {r.status === 'آماده تحویل' && r.available_copies > 0 && (
+                        {onIssueLoan && canCreate && r.status === 'آماده تحویل' && r.available_copies > 0 && (
                           <button
                             type="button"
                             data-help="reservations.action.issueLoan"
@@ -396,7 +466,18 @@ export function ReservationsModule({
                             <span>تحویل به امانت</span>
                           </button>
                         )}
-                        {(r.status === 'در صف انتظار' || r.status === 'آماده تحویل') && (
+                        {canEdit && (
+                          <button
+                            type="button"
+                            data-help="reservations.action.edit"
+                            onClick={() => openEditModal(r)}
+                            title="ویرایش مشخصات رزرو"
+                            className="p-2 text-slate-500 hover:text-blue-600 hover:bg-blue-50 rounded-lg cursor-pointer"
+                          >
+                            <Edit3 className="w-4 h-4" />
+                          </button>
+                        )}
+                        {(r.status === 'در صف انتظار' || r.status === 'آماده تحویل') && (canCreate || canEdit) && (
                           <button
                             type="button"
                             data-help="reservations.action.cancel"
@@ -407,11 +488,11 @@ export function ReservationsModule({
                             <XCircle className="w-4 h-4" />
                           </button>
                         )}
-                        {currentUser.role === 'manager' && (
+                        {canDelete && (
                           <button
                             type="button"
                             data-help="reservations.action.delete"
-                            onClick={() => handleDelete(r.id)}
+                            onClick={() => setPendingDelete(r)}
                             title="حذف"
                             className="p-2 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg cursor-pointer"
                           >
@@ -428,46 +509,64 @@ export function ReservationsModule({
         </div>
       )}
 
-      {/* New Reservation Modal */}
+      {/* New / Edit Reservation Modal */}
       <Modal
         open={modalOpen}
-        title="ثبت درخواست رزرو کتاب"
+        title={
+          editingReservation
+            ? `ویرایش رزرو کتاب: ${editingReservation.book_title}`
+            : 'ثبت درخواست رزرو کتاب'
+        }
         onClose={() => setModalOpen(false)}
         helpId="modal.reservationForm"
       >
-        <form onSubmit={handleCreate} className="space-y-4">
+        <form onSubmit={handleSave} className="space-y-4">
           {formError && (
             <div className="p-3 text-xs font-medium text-rose-800 bg-rose-50 border border-rose-200 rounded-xl">
               {formError}
             </div>
           )}
 
-          <div data-help="reservations.form.book">
-            <label className="block text-xs font-bold text-slate-700 mb-1.5">انتخاب کتاب *</label>
-            <select
-              required
-              value={form.book_id}
-              onChange={(e) => setForm({ ...form, book_id: e.target.value })}
-              className="w-full px-3.5 py-2.5 text-sm border border-slate-200 rounded-xl focus:outline-none focus:border-blue-600"
-            >
-              <option value="">یک کتاب را انتخاب کنید...</option>
-              {books.map((b) => (
-                <option key={b.id} value={b.id}>
-                  {b.title} ({b.barcode}) — موجودی: {toFaDigits(b.available_copies)}
-                </option>
-              ))}
-            </select>
-            {selectedBookObj && (
-              <p className="text-xs text-slate-500 mt-1.5">
-                {selectedBookObj.available_copies === 0
-                  ? 'کتاب در امانت است؛ درخواست در صف انتظار ثبت می‌شود.'
-                  : 'در صورت نبودن نفر منتظر پیشین، رزرو فوراً با وضعیت «آماده تحویل» و بر اساس مهلت نگهداری تنظیمات ثبت می‌شود.'}
-              </p>
-            )}
-          </div>
+          {editingReservation ? (
+            <div className="p-3 rounded-xl bg-slate-50/90 border border-slate-200/80 text-xs">
+              <div className="font-bold text-slate-900">{editingReservation.book_title}</div>
+              <div className="text-slate-500 mt-0.5">
+                بارکد: <span className="font-mono-code">{editingReservation.book_barcode}</span> · وضعیت فعلی:{' '}
+                <span className="font-semibold text-slate-700">{editingReservation.status}</span>
+              </div>
+            </div>
+          ) : (
+            <div data-help="reservations.form.book">
+              <label className="block text-xs font-bold text-slate-700 mb-1.5">انتخاب کتاب *</label>
+              <select
+                required
+                value={form.book_id}
+                onChange={(e) => setForm({ ...form, book_id: e.target.value })}
+                className="w-full px-3.5 py-2.5 text-sm border border-slate-200 rounded-xl focus:outline-none focus:border-blue-600"
+              >
+                <option value="">یک کتاب را انتخاب کنید...</option>
+                {books.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.title} ({b.barcode}) — موجودی: {toFaDigits(b.available_copies)}
+                  </option>
+                ))}
+              </select>
+              {selectedBookObj && (
+                <p className="text-xs text-slate-500 mt-1.5">
+                  {selectedBookObj.available_copies === 0
+                    ? 'کتاب در امانت است؛ درخواست در صف انتظار ثبت می‌شود.'
+                    : 'در صورت نبودن نفر منتظر پیشین، رزرو فوراً با وضعیت «آماده تحویل» و بر اساس مهلت نگهداری تنظیمات ثبت می‌شود.'}
+                </p>
+              )}
+            </div>
+          )}
 
           {members.length > 0 && (
-            <div data-help="reservations.form.memberSearch" data-help-focus-lock="true" className="p-3 rounded-xl bg-slate-50/80 border border-slate-200/80 space-y-2">
+            <div
+              data-help="reservations.form.memberSearch"
+              data-help-focus-lock="true"
+              className="p-3 rounded-xl bg-slate-50/80 border border-slate-200/80 space-y-2"
+            >
               <label className="block text-[11px] font-bold text-slate-600">
                 انتخاب سریع از اعضای رسمی (اختیاری — برای پرکردن خودکار مشخصات)
               </label>
@@ -492,7 +591,7 @@ export function ReservationsModule({
                           ...prev,
                           requester_name: m.full_name,
                           requester_code: m.member_code,
-                          faculty: (FACULTIES as readonly string[]).includes(m.faculty) ? m.faculty : prev.faculty,
+                          faculty: activeFacultyNames.includes(m.faculty) ? m.faculty : prev.faculty,
                           phone: m.phone || prev.phone,
                         }));
                         setMemberQuery('');
@@ -542,7 +641,7 @@ export function ReservationsModule({
                 onChange={(e) => setForm({ ...form, faculty: e.target.value })}
                 className="w-full px-3.5 py-2.5 text-sm border border-slate-200 rounded-xl focus:outline-none focus:border-blue-600"
               >
-                {FACULTIES.map((f) => (
+                {formFaculties.map((f) => (
                   <option key={f} value={f}>
                     {f}
                   </option>
@@ -561,6 +660,24 @@ export function ReservationsModule({
                 className="w-full px-3.5 py-2.5 text-sm font-mono-code border border-slate-200 rounded-xl focus:outline-none focus:border-blue-600"
               />
             </div>
+
+            {editingReservation && editingReservation.status === 'آماده تحویل' && (
+              <div className="md:col-span-2" data-help="reservations.form.expiresAt">
+                <label className="block text-xs font-bold text-slate-700 mb-1.5">تاریخ پایان مهلت نگهداری کتاب</label>
+                <input
+                  type="date"
+                  dir="ltr"
+                  value={form.expires_at}
+                  onChange={(e) => setForm({ ...form, expires_at: e.target.value })}
+                  className="w-full px-3.5 py-2.5 text-sm font-mono-code border border-slate-200 rounded-xl focus:outline-none focus:border-blue-600"
+                />
+                {form.expires_at && (
+                  <div className="text-[11px] font-medium text-blue-600 mt-1 tabular-nums">
+                    معادل شمسی: {formatShamsiDate(form.expires_at, true)}
+                  </div>
+                )}
+              </div>
+            )}
 
             <div className="md:col-span-2" data-help="reservations.form.notes">
               <label className="block text-xs font-bold text-slate-700 mb-1.5">یادداشت</label>
@@ -588,11 +705,20 @@ export function ReservationsModule({
               data-help="reservations.form.submit"
               className="px-5 py-2.5 text-xs font-bold rounded-xl btn-3d-primary disabled:opacity-60 cursor-pointer"
             >
-              {saving ? 'در حال ثبت...' : 'ثبت در صف رزرو'}
+              {saving ? 'در حال ذخیره...' : editingReservation ? 'ذخیره تغییرات' : 'ثبت در صف رزرو'}
             </button>
           </div>
         </form>
       </Modal>
+
+      <ConfirmDeleteModal
+        open={Boolean(pendingDelete)}
+        title="حذف درخواست رزرو"
+        message={`آیا از حذف درخواست رزرو کتاب «${pendingDelete?.book_title || ''}» برای «${pendingDelete?.requester_name || ''}» مطمئن هستید؟ در صورت حذف، صف انتظار به صورت خودکار مرتب‌سازی مجدد می‌شود.`}
+        deleting={deleting}
+        onCancel={() => setPendingDelete(null)}
+        onConfirm={confirmDelete}
+      />
     </div>
   );
 }

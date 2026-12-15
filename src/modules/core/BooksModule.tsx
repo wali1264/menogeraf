@@ -12,12 +12,13 @@ import {
   Search,
   Trash2,
 } from 'lucide-react';
-import { FACULTIES } from '../../config/modules.ts';
+import { useAppConfig } from '../../context/AppConfigContext.tsx';
 import { apiFetch } from '../../services/api.ts';
 import type { Book, SessionUser } from '../../types/library.ts';
 import { formatFaNumber, sanitizeNumericInput, toEnDigits, toFaDigits } from '../../utils/format.ts';
 import {
   BarcodeGraphic,
+  ConfirmDeleteModal,
   EmptyState,
   MiniStatCard,
   Modal,
@@ -33,7 +34,7 @@ const emptyBookForm = {
   author: '',
   publisher: '',
   publish_year: '',
-  faculty: FACULTIES[0] as string,
+  faculty: '',
   category: 'مرجع درسی',
   language: 'فارسی / دری',
   shelf_location: '',
@@ -48,9 +49,14 @@ export function BooksModule({
   onQuickLoan,
 }: {
   currentUser: SessionUser;
-  onQuickReserve: (book: Book) => void;
-  onQuickLoan: (book: Book) => void;
+  onQuickReserve?: (book: Book) => void;
+  onQuickLoan?: (book: Book) => void;
 }) {
+  const { activeFacultyNames, lists, settings } = useAppConfig();
+  const canCreate = currentUser.isAdmin || currentUser.permissions.create;
+  const canEdit = currentUser.isAdmin || currentUser.permissions.edit;
+  const canDelete = currentUser.isAdmin || currentUser.permissions.delete;
+
   const [books, setBooks] = useState<Book[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
@@ -65,6 +71,27 @@ export function BooksModule({
   const [formError, setFormError] = useState('');
 
   const [barcodeBook, setBarcodeBook] = useState<Book | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<Book | null>(null);
+  const [deleting, setDeleting] = useState(false);
+
+  const filterFaculties = useMemo(() => {
+    const set = new Set<string>(activeFacultyNames);
+    for (const b of books) {
+      if (b.faculty) set.add(b.faculty);
+    }
+    return Array.from(set);
+  }, [activeFacultyNames, books]);
+
+  const formFaculties = useMemo(() => {
+    if (!form.faculty || activeFacultyNames.includes(form.faculty)) return activeFacultyNames;
+    return [form.faculty, ...activeFacultyNames];
+  }, [activeFacultyNames, form.faculty]);
+
+  const formLanguages = useMemo(() => {
+    const base = lists.book_languages.length > 0 ? lists.book_languages : ['فارسی / دری'];
+    if (!form.language || base.includes(form.language)) return base;
+    return [form.language, ...base];
+  }, [lists.book_languages, form.language]);
 
   async function loadBooks() {
     setLoading(true);
@@ -110,7 +137,11 @@ export function BooksModule({
 
   function openCreateModal() {
     setEditingBook(null);
-    setForm({ ...emptyBookForm });
+    setForm({
+      ...emptyBookForm,
+      faculty: activeFacultyNames[0] || '',
+      language: lists.book_languages[0] || 'فارسی / دری',
+    });
     setFormError('');
     setModalOpen(true);
   }
@@ -185,12 +216,19 @@ export function BooksModule({
     }
   }
 
-  async function handleDelete(book: Book) {
+  async function confirmDelete() {
+    if (!pendingDelete) return;
+    setDeleting(true);
+    setError('');
     try {
-      await apiFetch(`/api/books/${book.id}`, { method: 'DELETE' });
+      await apiFetch(`/api/books/${pendingDelete.id}`, { method: 'DELETE' });
+      setPendingDelete(null);
       await loadBooks();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'امکان حذف کتاب وجود ندارد.');
+      setPendingDelete(null);
+    } finally {
+      setDeleting(false);
     }
   }
 
@@ -206,7 +244,7 @@ export function BooksModule({
       {/* Dedicated Print Layout for Single Book Barcode Label */}
       {barcodeBook && (
         <div className="hidden print:flex flex-col items-center justify-center text-center p-8 border-2 border-slate-800 rounded-2xl max-w-md mx-auto mt-10 space-y-4">
-          <div className="text-xs font-bold text-slate-600">کتابخانه مرکزی پوهنتون غرجستان</div>
+          <div className="text-xs font-bold text-slate-600">{settings.library_name || 'کتابخانه مرکزی پوهنتون غرجستان'}</div>
           <div className="text-lg font-extrabold text-slate-900">{barcodeBook.title}</div>
           <div className="text-xs text-slate-600">{barcodeBook.author}</div>
           <BarcodeGraphic code={barcodeBook.barcode} />
@@ -276,7 +314,7 @@ export function BooksModule({
             className="px-3.5 py-2.5 text-sm font-medium bg-white border border-slate-200 rounded-xl focus:outline-none focus:border-blue-600"
           >
             <option value="همه">همه پوهنځی‌ها</option>
-            {FACULTIES.map((f) => (
+            {filterFaculties.map((f) => (
               <option key={f} value={f}>
                 {f}
               </option>
@@ -286,15 +324,17 @@ export function BooksModule({
 
         <div className="flex items-center gap-2.5 shrink-0">
           <PrintButton label="چاپ فهرست" />
-          <button
-            type="button"
-            data-help="books.btn.create"
-            onClick={openCreateModal}
-            className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-bold rounded-xl btn-3d-primary cursor-pointer whitespace-nowrap"
-          >
-            <BookPlus className="w-4 h-4" />
-            <span>ثبت کتاب</span>
-          </button>
+          {canCreate && (
+            <button
+              type="button"
+              data-help="books.btn.create"
+              onClick={openCreateModal}
+              className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-bold rounded-xl btn-3d-primary cursor-pointer whitespace-nowrap"
+            >
+              <BookPlus className="w-4 h-4" />
+              <span>ثبت کتاب</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -310,8 +350,8 @@ export function BooksModule({
         <EmptyState
           title="کتابی مطابق جست‌وجوی شما یافت نشد"
           description="می‌توانید فیلترها را تغییر دهید یا اولین منبع علمی پوهنځی را ثبت کنید."
-          actionLabel="ثبت کتاب جدید"
-          onAction={openCreateModal}
+          actionLabel={canCreate ? 'ثبت کتاب جدید' : undefined}
+          onAction={canCreate ? openCreateModal : undefined}
           actionHelpId="books.btn.create"
         />
       ) : (
@@ -366,7 +406,7 @@ export function BooksModule({
                     </td>
                     <td className="no-print py-4 px-5 align-top">
                       <div className="flex items-center justify-end gap-1.5">
-                        {book.available_copies > 0 && (() => {
+                        {onQuickLoan && canCreate && book.available_copies > 0 && (() => {
                           const freeUnreserved = Math.max(0, book.available_copies - (book.ready_reservations_count ?? 0));
                           return (
                             <button
@@ -386,16 +426,18 @@ export function BooksModule({
                             </button>
                           );
                         })()}
-                        <button
-                          type="button"
-                          data-help="books.action.reserve"
-                          onClick={() => onQuickReserve(book)}
-                          title="ثبت رزرو"
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-amber-800 bg-amber-50 border border-amber-200/80 rounded-lg hover:bg-amber-100 cursor-pointer"
-                        >
-                          <BookmarkPlus className="w-3.5 h-3.5" />
-                          <span>رزرو</span>
-                        </button>
+                        {onQuickReserve && canCreate && (
+                          <button
+                            type="button"
+                            data-help="books.action.reserve"
+                            onClick={() => onQuickReserve(book)}
+                            title="ثبت رزرو"
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-amber-800 bg-amber-50 border border-amber-200/80 rounded-lg hover:bg-amber-100 cursor-pointer"
+                          >
+                            <BookmarkPlus className="w-3.5 h-3.5" />
+                            <span>رزرو</span>
+                          </button>
+                        )}
                         <button
                           type="button"
                           data-help="books.action.barcode"
@@ -405,20 +447,22 @@ export function BooksModule({
                         >
                           <Barcode className="w-4 h-4" />
                         </button>
-                        <button
-                          type="button"
-                          data-help="books.action.edit"
-                          onClick={() => openEditModal(book)}
-                          title="ویرایش"
-                          className="p-2 text-slate-500 hover:text-blue-600 hover:bg-blue-50 rounded-lg cursor-pointer"
-                        >
-                          <Edit3 className="w-4 h-4" />
-                        </button>
-                        {currentUser.role === 'manager' && (
+                        {canEdit && (
+                          <button
+                            type="button"
+                            data-help="books.action.edit"
+                            onClick={() => openEditModal(book)}
+                            title="ویرایش"
+                            className="p-2 text-slate-500 hover:text-blue-600 hover:bg-blue-50 rounded-lg cursor-pointer"
+                          >
+                            <Edit3 className="w-4 h-4" />
+                          </button>
+                        )}
+                        {canDelete && (
                           <button
                             type="button"
                             data-help="books.action.delete"
-                            onClick={() => handleDelete(book)}
+                            onClick={() => setPendingDelete(book)}
                             title="حذف"
                             className="p-2 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg cursor-pointer"
                           >
@@ -479,7 +523,7 @@ export function BooksModule({
                 onChange={(e) => setForm({ ...form, faculty: e.target.value })}
                 className="w-full px-3.5 py-2.5 text-sm border border-slate-200 rounded-xl focus:outline-none focus:border-blue-600"
               >
-                {FACULTIES.map((f) => (
+                {formFaculties.map((f) => (
                   <option key={f} value={f}>
                     {f}
                   </option>
@@ -579,10 +623,11 @@ export function BooksModule({
                 onChange={(e) => setForm({ ...form, language: e.target.value })}
                 className="w-full px-3.5 py-2.5 text-sm border border-slate-200 rounded-xl focus:outline-none focus:border-blue-600"
               >
-                <option value="فارسی / دری">فارسی / دری</option>
-                <option value="انگلیسی">انگلیسی</option>
-                <option value="پشتو">پشتو</option>
-                <option value="عربی">عربی</option>
+                {formLanguages.map((lang) => (
+                  <option key={lang} value={lang}>
+                    {lang}
+                  </option>
+                ))}
               </select>
             </div>
 
@@ -640,7 +685,7 @@ export function BooksModule({
       >
         {barcodeBook && (
           <div className="flex flex-col items-center text-center space-y-4">
-            <div className="text-xs font-semibold text-slate-500">پوهنتون غرجستان</div>
+            <div className="text-xs font-semibold text-slate-500">{settings.library_name || 'پوهنتون غرجستان'}</div>
             <div className="text-base font-extrabold text-slate-900">{barcodeBook.title}</div>
             <BarcodeGraphic code={barcodeBook.barcode} />
             <div className="text-xs text-slate-600">
@@ -657,6 +702,15 @@ export function BooksModule({
           </div>
         )}
       </Modal>
+
+      <ConfirmDeleteModal
+        open={Boolean(pendingDelete)}
+        title="حذف کتاب از مخزن"
+        message={`آیا از حذف کامل کتاب «${pendingDelete?.title || ''}» (بارکد ${pendingDelete?.barcode || ''}) مطمئن هستید؟ در صورت وجود امانت فعال یا سابقه گردش، سیستم برای حفاظت از سوابق اجازه حذف نخواهد داد.`}
+        deleting={deleting}
+        onCancel={() => setPendingDelete(null)}
+        onConfirm={confirmDelete}
+      />
     </div>
   );
 }

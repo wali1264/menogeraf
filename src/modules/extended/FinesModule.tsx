@@ -3,18 +3,21 @@ import {
   Banknote,
   BellRing,
   CheckCircle2,
+  Edit3,
   FileWarning,
   PlusCircle,
   Printer,
   Search,
   ShieldAlert,
+  Trash2,
   Wallet,
 } from 'lucide-react';
-import { FACULTIES } from '../../config/modules.ts';
+import { useAppConfig } from '../../context/AppConfigContext.tsx';
 import { apiFetch } from '../../services/api.ts';
 import type { Fine, Loan, Member, SessionUser } from '../../types/library.ts';
 import { formatFaNumber, formatShamsiDate, formatShamsiDateTime, sanitizeNumericInput, toEnDigits, toFaDigits } from '../../utils/format.ts';
 import {
+  ConfirmDeleteModal,
   EmptyState,
   MiniStatCard,
   Modal,
@@ -26,13 +29,6 @@ import {
 
 type FineStatusFilter = 'همه' | 'پرداخت‌نشده' | 'تسویه‌شده' | 'بخشوده‌شده';
 
-const FINE_REASONS = [
-  'خسارت به جلد یا صفحات کتاب',
-  'مفقودی کتاب',
-  'تاخیر ویژه در تحویل منبع',
-  'جریمه انضباطی سالن مطالعه',
-] as const;
-
 function getRemainingAfn(fine: Fine): number {
   if (typeof fine.remaining_afn === 'number') {
     return Math.max(0, fine.remaining_afn);
@@ -41,6 +37,13 @@ function getRemainingAfn(fine: Fine): number {
 }
 
 export function FinesModule({ currentUser }: { currentUser: SessionUser }) {
+  const { activeFacultyNames, lists, settings } = useAppConfig();
+  const canCreate = currentUser.isAdmin || currentUser.permissions.create;
+  const canEdit = currentUser.isAdmin || currentUser.permissions.edit;
+  const canDelete = currentUser.isAdmin || currentUser.permissions.delete;
+  const canWaive = currentUser.isAdmin || currentUser.permissions.waive_fines;
+  const canRecordPayment = canCreate || canEdit;
+
   const [fines, setFines] = useState<Fine[]>([]);
   const [members, setMembers] = useState<Member[]>([]);
   const [loans, setLoans] = useState<Loan[]>([]);
@@ -80,6 +83,20 @@ export function FinesModule({ currentUser }: { currentUser: SessionUser }) {
   });
   const [createError, setCreateError] = useState('');
   const [creating, setCreating] = useState(false);
+
+  // Edit fine modal
+  const [editingFine, setEditingFine] = useState<Fine | null>(null);
+  const [editForm, setEditForm] = useState({
+    amount_afn: '',
+    days_overdue: '',
+    notes: '',
+  });
+  const [editError, setEditError] = useState('');
+  const [editingSaving, setEditingSaving] = useState(false);
+
+  // Delete confirmation
+  const [pendingDelete, setPendingDelete] = useState<Fine | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   // Printable official receipt
   const [receiptFine, setReceiptFine] = useState<Fine | null>(null);
@@ -245,18 +262,91 @@ export function FinesModule({ currentUser }: { currentUser: SessionUser }) {
     }
   }
 
+  const filterFaculties = useMemo(() => {
+    const set = new Set(activeFacultyNames);
+    fines.forEach((f) => {
+      if (f.faculty) set.add(f.faculty);
+    });
+    return Array.from(set);
+  }, [activeFacultyNames, fines]);
+
   function openCreateModal() {
     setMemberSearch('');
     setCreateForm({
       member_id: '',
       loan_id: '',
-      fine_reason: '',
+      fine_reason: lists.fine_reasons[0] || '',
       amount_afn: '',
       days_overdue: '',
       notes: '',
     });
     setCreateError('');
     setCreateOpen(true);
+  }
+
+  function openEditFineModal(fine: Fine) {
+    setEditingFine(fine);
+    setEditForm({
+      amount_afn: String(fine.amount_afn),
+      days_overdue: String(fine.days_overdue ?? 0),
+      notes: fine.notes || '',
+    });
+    setEditError('');
+  }
+
+  async function handleUpdateFine(e: React.FormEvent) {
+    e.preventDefault();
+    if (!editingFine) return;
+    setEditError('');
+    const amountNum = Number(editForm.amount_afn);
+    if (!editForm.amount_afn || !Number.isInteger(amountNum) || amountNum < 1) {
+      setEditError('مبلغ کل جریمه باید حداقل ۱ افغانی باشد.');
+      return;
+    }
+    if (amountNum < editingFine.paid_amount_afn) {
+      setEditError(
+        `مبلغ کل جریمه نمی‌تواند کمتر از مبلغ قبلاً پرداخت‌شده (${formatFaNumber(editingFine.paid_amount_afn)} افغانی) باشد.`
+      );
+      return;
+    }
+    setEditingSaving(true);
+    try {
+      const res = await apiFetch<{ fine: Fine }>(`/api/extended/fines/${editingFine.id}`, {
+        method: 'PUT',
+        body: JSON.stringify({
+          amount_afn: amountNum,
+          days_overdue: editForm.days_overdue === '' ? 0 : Number(editForm.days_overdue),
+          notes: editForm.notes,
+        }),
+      });
+      setEditingFine(null);
+      setLastUpdatedFine(res.fine);
+      setNotice(`جریمه «${res.fine.member_name}» با موفقیت ویرایش شد.`);
+      await loadData();
+    } catch (err) {
+      setEditError(err instanceof Error ? err.message : 'خطا در ویرایش جریمه');
+    } finally {
+      setEditingSaving(false);
+    }
+  }
+
+  async function confirmDeleteFine() {
+    if (!pendingDelete) return;
+    setDeleting(true);
+    setError('');
+    setNotice('');
+    try {
+      await apiFetch(`/api/extended/fines/${pendingDelete.id}`, { method: 'DELETE' });
+      if (lastUpdatedFine?.id === pendingDelete.id) setLastUpdatedFine(null);
+      setNotice(`رکورد جریمه «${pendingDelete.member_name}» حذف شد.`);
+      setPendingDelete(null);
+      await loadData();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'خطا در حذف جریمه');
+      setPendingDelete(null);
+    } finally {
+      setDeleting(false);
+    }
   }
 
   async function handleCreateFine(e: React.FormEvent) {
@@ -317,7 +407,9 @@ export function FinesModule({ currentUser }: { currentUser: SessionUser }) {
         <div className="hidden print:block p-8 bg-white text-slate-900 border-2 border-slate-800 rounded-2xl">
           <div className="flex items-start justify-between pb-4 border-b-2 border-slate-800">
             <div>
-              <h1 className="text-xl font-extrabold text-slate-900">پوهنتون غرجستان — کتابخانه مرکزی</h1>
+              <h1 className="text-xl font-extrabold text-slate-900">
+                {settings.library_name || 'پوهنتون غرجستان — کتابخانه مرکزی'}
+              </h1>
               <p className="text-sm font-bold text-slate-700 mt-1">قبض رسمی تسویه و پیگیری مالی جریمه کتابخانه</p>
             </div>
             <div className="text-left text-xs text-slate-600 tabular-nums space-y-1">
@@ -499,7 +591,7 @@ export function FinesModule({ currentUser }: { currentUser: SessionUser }) {
             className="px-3.5 py-2.5 text-sm font-medium bg-white border border-slate-200 rounded-xl focus:outline-none focus:border-blue-600"
           >
             <option value="همه">همه پوهنځی‌ها</option>
-            {FACULTIES.map((f) => (
+            {filterFaculties.map((f) => (
               <option key={f} value={f}>
                 {f}
               </option>
@@ -523,15 +615,17 @@ export function FinesModule({ currentUser }: { currentUser: SessionUser }) {
             </button>
           )}
           <PrintButton label="چاپ صورت‌حساب" />
-          <button
-            type="button"
-            onClick={openCreateModal}
-            data-help="fines.btn.create"
-            className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-bold rounded-xl btn-3d-primary cursor-pointer whitespace-nowrap"
-          >
-            <PlusCircle className="w-4 h-4" />
-            <span>ثبت جریمه / خسارت</span>
-          </button>
+          {canCreate && (
+            <button
+              type="button"
+              onClick={openCreateModal}
+              data-help="fines.btn.create"
+              className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-bold rounded-xl btn-3d-primary cursor-pointer whitespace-nowrap"
+            >
+              <PlusCircle className="w-4 h-4" />
+              <span>ثبت جریمه / خسارت</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -567,8 +661,8 @@ export function FinesModule({ currentUser }: { currentUser: SessionUser }) {
         <EmptyState
           title="پرونده مالی با این مشخصات یافت نشد"
           description="جرایم تاخیر هنگام بازگشت کتاب به‌صورت خودکار ثبت می‌شوند و برای موارد خسارت یا مفقودی می‌توانید از دکمه «ثبت جریمه / خسارت» استفاده کنید."
-          actionLabel="ثبت جریمه / خسارت"
-          onAction={openCreateModal}
+          actionLabel={canCreate ? 'ثبت جریمه / خسارت' : undefined}
+          onAction={canCreate ? openCreateModal : undefined}
           actionHelpId="fines.btn.create"
         />
       ) : (
@@ -674,16 +768,18 @@ export function FinesModule({ currentUser }: { currentUser: SessionUser }) {
                         <div className="flex items-center justify-end gap-1.5">
                           {f.status === 'پرداخت‌نشده' && (
                             <>
-                              <button
-                                type="button"
-                                onClick={() => openSettleModal(f)}
-                                data-help="fines.action.settle"
-                                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200/80 rounded-lg hover:bg-emerald-100 cursor-pointer"
-                              >
-                                <CheckCircle2 className="w-3.5 h-3.5" />
-                                <span>ثبت پرداخت</span>
-                              </button>
-                              {currentUser.role === 'manager' && (
+                              {canRecordPayment && (
+                                <button
+                                  type="button"
+                                  onClick={() => openSettleModal(f)}
+                                  data-help="fines.action.settle"
+                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200/80 rounded-lg hover:bg-emerald-100 cursor-pointer"
+                                >
+                                  <CheckCircle2 className="w-3.5 h-3.5" />
+                                  <span>ثبت پرداخت</span>
+                                </button>
+                              )}
+                              {canWaive && (
                                 <button
                                   type="button"
                                   onClick={() => openWaiveModal(f)}
@@ -692,6 +788,17 @@ export function FinesModule({ currentUser }: { currentUser: SessionUser }) {
                                 >
                                   <ShieldAlert className="w-3.5 h-3.5" />
                                   <span>بخشودگی</span>
+                                </button>
+                              )}
+                              {canEdit && (
+                                <button
+                                  type="button"
+                                  onClick={() => openEditFineModal(f)}
+                                  data-help="fines.action.edit"
+                                  title="ویرایش مبلغ و جزئیات جریمه"
+                                  className="p-2 text-slate-500 hover:text-blue-600 hover:bg-blue-50 rounded-lg cursor-pointer"
+                                >
+                                  <Edit3 className="w-4 h-4" />
                                 </button>
                               )}
                             </>
@@ -705,6 +812,22 @@ export function FinesModule({ currentUser }: { currentUser: SessionUser }) {
                           >
                             <Printer className="w-4 h-4" />
                           </button>
+                          {canDelete && (
+                            <button
+                              type="button"
+                              disabled={f.status === 'تسویه‌شده' || f.paid_amount_afn > 0}
+                              onClick={() => setPendingDelete(f)}
+                              data-help="fines.action.delete"
+                              title={
+                                f.status === 'تسویه‌شده' || f.paid_amount_afn > 0
+                                  ? 'به دلیل ثبت پرداخت مالی، قابل حذف نیست'
+                                  : 'حذف رکورد جریمه'
+                              }
+                              className="p-2 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -974,7 +1097,7 @@ export function FinesModule({ currentUser }: { currentUser: SessionUser }) {
                 className="w-full px-3.5 py-2.5 text-sm border border-slate-200 rounded-xl focus:outline-none focus:border-blue-600"
               >
                 <option value="">انتخاب علت جریمه...</option>
-                {FINE_REASONS.map((r) => (
+                {lists.fine_reasons.map((r) => (
                   <option key={r} value={r}>
                     {r}
                   </option>
@@ -1072,7 +1195,9 @@ export function FinesModule({ currentUser }: { currentUser: SessionUser }) {
           <div className="space-y-4">
             <div className="border border-slate-200 rounded-2xl p-4 bg-slate-50/70 space-y-3 text-xs">
               <div className="flex items-center justify-between pb-2.5 border-b border-slate-200">
-                <div className="font-extrabold text-sm text-blue-700">پوهنتون غرجستان — کتابخانه مرکزی</div>
+                <div className="font-extrabold text-sm text-blue-700">
+                  {settings.library_name || 'پوهنتون غرجستان — کتابخانه مرکزی'}
+                </div>
                 <span className="font-mono-code font-bold text-slate-600">GH-FINE-{receiptFine.id}</span>
               </div>
 
@@ -1147,6 +1272,103 @@ export function FinesModule({ currentUser }: { currentUser: SessionUser }) {
           </div>
         )}
       </Modal>
+
+      {/* Edit Fine Modal */}
+      <Modal
+        open={Boolean(editingFine)}
+        title={editingFine ? `ویرایش جریمه: ${editingFine.member_name}` : 'ویرایش جریمه'}
+        helpId="modal.fineEdit"
+        onClose={() => setEditingFine(null)}
+        maxWidth="max-w-md"
+      >
+        {editingFine && (
+          <form onSubmit={handleUpdateFine} className="space-y-4">
+            <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80 text-xs space-y-1">
+              <div className="font-bold text-slate-900">
+                {editingFine.member_name} ({editingFine.member_code})
+              </div>
+              <div className="text-slate-600">
+                موضوع: {editingFine.book_title} · پرداخت‌شده تاکنون: {formatFaNumber(editingFine.paid_amount_afn)} افغانی
+              </div>
+            </div>
+
+            {editError && (
+              <div className="p-3 text-xs font-medium text-rose-800 bg-rose-50 border border-rose-200 rounded-xl">
+                {editError}
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div data-help="fines.edit.amount">
+                <label className="block text-xs font-bold text-slate-700 mb-1.5">مبلغ کل جریمه (افغانی) *</label>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  dir="ltr"
+                  required
+                  value={editForm.amount_afn}
+                  onChange={(e) => setEditForm({ ...editForm, amount_afn: sanitizeNumericInput(e.target.value) })}
+                  className="w-full px-3.5 py-2.5 text-sm font-mono-code font-bold tabular-nums border border-slate-200 rounded-xl focus:outline-none focus:border-blue-600"
+                />
+              </div>
+
+              <div data-help="fines.edit.daysOverdue">
+                <label className="block text-xs font-bold text-slate-700 mb-1.5">تعداد روز تاخیر</label>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  dir="ltr"
+                  value={editForm.days_overdue}
+                  onChange={(e) => setEditForm({ ...editForm, days_overdue: sanitizeNumericInput(e.target.value) })}
+                  className="w-full px-3.5 py-2.5 text-sm font-mono-code tabular-nums border border-slate-200 rounded-xl focus:outline-none focus:border-blue-600"
+                />
+              </div>
+            </div>
+
+            <div data-help="fines.edit.notes">
+              <label className="block text-xs font-bold text-slate-700 mb-1.5">توضیحات پرونده مالی</label>
+              <textarea
+                rows={3}
+                value={editForm.notes}
+                onChange={(e) => setEditForm({ ...editForm, notes: toEnDigits(e.target.value) })}
+                className="w-full px-3.5 py-2.5 text-sm border border-slate-200 rounded-xl focus:outline-none focus:border-blue-600"
+              />
+            </div>
+
+            <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => setEditingFine(null)}
+                data-help="fines.edit.cancel"
+                className="px-4 py-2.5 text-xs font-semibold text-slate-700 bg-slate-100 rounded-xl cursor-pointer"
+              >
+                انصراف
+              </button>
+              <button
+                type="submit"
+                disabled={editingSaving}
+                data-help="fines.edit.submit"
+                className="px-5 py-2.5 text-xs font-bold rounded-xl btn-3d-primary disabled:opacity-60 cursor-pointer"
+              >
+                {editingSaving ? 'در حال ذخیره...' : 'ذخیره تغییرات'}
+              </button>
+            </div>
+          </form>
+        )}
+      </Modal>
+
+      <ConfirmDeleteModal
+        open={Boolean(pendingDelete)}
+        title="تایید حذف رکورد جریمه"
+        message={
+          pendingDelete
+            ? `آیا از حذف رکورد جریمه به مبلغ ${formatFaNumber(pendingDelete.amount_afn)} افغانی برای «${pendingDelete.member_name}» اطمینان دارید؟ جریمه‌هایی که پرداخت مالی روی آن‌ها ثبت شده قابل حذف نیستند.`
+            : ''
+        }
+        deleting={deleting}
+        onCancel={() => setPendingDelete(null)}
+        onConfirm={confirmDeleteFine}
+      />
     </div>
   );
 }

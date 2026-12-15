@@ -9,8 +9,27 @@ import { db } from './connection.ts';
 export function initializeSchema(): void {
   db.exec(`
     -- =========================================================================
-    -- CORE TABLES (Professor's 5 Modules + Authentication)
+    -- CORE TABLES (Professor's 5 Modules + Authentication + Roles/Faculties)
     -- =========================================================================
+
+    CREATE TABLE IF NOT EXISTS roles (
+      slug TEXT PRIMARY KEY,
+      label TEXT NOT NULL,
+      is_admin INTEGER NOT NULL DEFAULT 0,
+      is_system INTEGER NOT NULL DEFAULT 0,
+      default_modules TEXT NOT NULL DEFAULT '[]',
+      default_permissions TEXT NOT NULL DEFAULT '{}',
+      sort_order INTEGER NOT NULL DEFAULT 100,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS faculties (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      name TEXT NOT NULL UNIQUE,
+      is_active INTEGER NOT NULL DEFAULT 1,
+      sort_order INTEGER NOT NULL DEFAULT 100,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
 
     CREATE TABLE IF NOT EXISTS employees (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -21,9 +40,11 @@ export function initializeSchema(): void {
       phone TEXT NOT NULL DEFAULT '',
       email TEXT NOT NULL DEFAULT '',
       hire_date TEXT NOT NULL,
-      role TEXT NOT NULL DEFAULT 'librarian' CHECK (role IN ('manager', 'librarian', 'assistant')),
+      role TEXT NOT NULL DEFAULT 'librarian',
       username TEXT UNIQUE,
       password_hash TEXT,
+      allowed_modules TEXT NULL,
+      permissions_json TEXT NULL,
       is_active INTEGER NOT NULL DEFAULT 1,
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
@@ -67,7 +88,7 @@ export function initializeSchema(): void {
       visitor_code TEXT NOT NULL DEFAULT '',
       visitor_type TEXT NOT NULL CHECK (visitor_type IN ('محصل', 'استاد', 'مهمان')),
       faculty TEXT NOT NULL,
-      purpose TEXT NOT NULL CHECK (purpose IN ('مطالعه سالن', 'تحقیق و مونوگراف', 'امانت و بازگشت', 'منابع دیجیتال', 'رزرو کتاب')),
+      purpose TEXT NOT NULL,
       visit_date TEXT NOT NULL,
       check_in_time TEXT NOT NULL,
       check_out_time TEXT NOT NULL DEFAULT '',
@@ -207,6 +228,99 @@ export function initializeSchema(): void {
         DROP TABLE fines;
         ALTER TABLE fines_migrated RENAME TO fines;
         CREATE INDEX IF NOT EXISTS idx_fines_status_member ON fines(status, member_id);
+        COMMIT;
+      `);
+    } catch (err) {
+      db.exec('ROLLBACK;');
+      throw err;
+    } finally {
+      db.exec('PRAGMA foreign_keys = ON;');
+    }
+  }
+
+  // Safe migration for existing databases where employees had CHECK (role IN (...)) or lacked permission columns
+  const empTableDdl = db
+    .prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'employees'")
+    .get() as { sql?: string } | undefined;
+  const empCols = (
+    db.prepare('PRAGMA table_info(employees)').all() as unknown as Array<{ name: string }>
+  ).map((c) => c.name);
+  if (
+    (empTableDdl?.sql && empTableDdl.sql.includes('CHECK (role IN')) ||
+    !empCols.includes('allowed_modules') ||
+    !empCols.includes('permissions_json')
+  ) {
+    const hasAllowed = empCols.includes('allowed_modules');
+    const hasPerms = empCols.includes('permissions_json');
+    db.exec('PRAGMA foreign_keys = OFF;');
+    try {
+      db.exec(`
+        BEGIN TRANSACTION;
+        CREATE TABLE employees_migrated (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          employee_code TEXT NOT NULL UNIQUE,
+          full_name TEXT NOT NULL,
+          position TEXT NOT NULL,
+          department TEXT NOT NULL DEFAULT 'کتابخانه مرکزی',
+          phone TEXT NOT NULL DEFAULT '',
+          email TEXT NOT NULL DEFAULT '',
+          hire_date TEXT NOT NULL,
+          role TEXT NOT NULL DEFAULT 'librarian',
+          username TEXT UNIQUE,
+          password_hash TEXT,
+          allowed_modules TEXT NULL,
+          permissions_json TEXT NULL,
+          is_active INTEGER NOT NULL DEFAULT 1,
+          created_at TEXT NOT NULL DEFAULT (datetime('now'))
+        );
+        INSERT INTO employees_migrated (
+          id, employee_code, full_name, position, department, phone, email, hire_date, role, username, password_hash, allowed_modules, permissions_json, is_active, created_at
+        )
+        SELECT
+          id, employee_code, full_name, position, department, phone, email, hire_date, role, username, password_hash,
+          ${hasAllowed ? 'allowed_modules' : 'NULL'},
+          ${hasPerms ? 'permissions_json' : 'NULL'},
+          is_active, created_at
+        FROM employees;
+        DROP TABLE employees;
+        ALTER TABLE employees_migrated RENAME TO employees;
+        COMMIT;
+      `);
+    } catch (err) {
+      db.exec('ROLLBACK;');
+      throw err;
+    } finally {
+      db.exec('PRAGMA foreign_keys = ON;');
+    }
+  }
+
+  // Safe migration for existing databases where visitors had hardcoded CHECK (purpose IN (...))
+  const visitorTableDdl = db
+    .prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'visitors'")
+    .get() as { sql?: string } | undefined;
+  if (visitorTableDdl?.sql && visitorTableDdl.sql.includes('CHECK (purpose IN')) {
+    db.exec('PRAGMA foreign_keys = OFF;');
+    try {
+      db.exec(`
+        BEGIN TRANSACTION;
+        CREATE TABLE visitors_migrated (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          full_name TEXT NOT NULL,
+          visitor_code TEXT NOT NULL DEFAULT '',
+          visitor_type TEXT NOT NULL CHECK (visitor_type IN ('محصل', 'استاد', 'مهمان')),
+          faculty TEXT NOT NULL,
+          purpose TEXT NOT NULL,
+          visit_date TEXT NOT NULL,
+          check_in_time TEXT NOT NULL,
+          check_out_time TEXT NOT NULL DEFAULT '',
+          notes TEXT NOT NULL DEFAULT '',
+          created_at TEXT NOT NULL DEFAULT (datetime('now'))
+        );
+        INSERT INTO visitors_migrated (id, full_name, visitor_code, visitor_type, faculty, purpose, visit_date, check_in_time, check_out_time, notes, created_at)
+        SELECT id, full_name, visitor_code, visitor_type, faculty, purpose, visit_date, check_in_time, check_out_time, notes, created_at FROM visitors;
+        DROP TABLE visitors;
+        ALTER TABLE visitors_migrated RENAME TO visitors;
+        CREATE INDEX IF NOT EXISTS idx_visitors_date ON visitors(visit_date);
         COMMIT;
       `);
     } catch (err) {

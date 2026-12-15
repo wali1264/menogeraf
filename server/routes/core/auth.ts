@@ -5,8 +5,9 @@ import {
   createSessionToken,
   hashPassword,
   recordAudit,
+  requireAdminOnly,
   requireAuth,
-  requireRole,
+  resolveEmployeeAccess,
   verifyPassword,
   type AuthenticatedRequest,
   type SessionUser,
@@ -51,7 +52,12 @@ function ensureMasterKey(): string {
 function hasClaimedManagerPassword(): boolean {
   const row = db
     .prepare(
-      "SELECT COUNT(*) AS cnt FROM employees WHERE role = 'manager' AND password_hash IS NOT NULL AND password_hash != ''"
+      `SELECT COUNT(*) AS cnt
+       FROM employees e
+       LEFT JOIN roles r ON r.slug = e.role
+       WHERE (COALESCE(r.is_admin, CASE WHEN e.role = 'manager' THEN 1 ELSE 0 END) = 1)
+         AND e.password_hash IS NOT NULL
+         AND e.password_hash != ''`
     )
     .get() as { cnt: number };
   return Number(row.cnt) > 0;
@@ -81,12 +87,26 @@ authRouter.post('/setup', (req, res) => {
 
     const passwordHash = hashPassword(password);
     const existingAdmin = db
-      .prepare("SELECT id, full_name, role, position FROM employees WHERE role = 'manager' ORDER BY id ASC LIMIT 1")
-      .get() as { id: number; full_name: string; role: 'manager'; position: string } | undefined;
+      .prepare(
+        `SELECT e.id, e.full_name, e.role, e.position, e.allowed_modules, e.permissions_json
+         FROM employees e
+         LEFT JOIN roles r ON r.slug = e.role
+         WHERE COALESCE(r.is_admin, CASE WHEN e.role = 'manager' THEN 1 ELSE 0 END) = 1
+         ORDER BY e.id ASC LIMIT 1`
+      )
+      .get() as
+      | {
+          id: number;
+          full_name: string;
+          role: string;
+          position: string;
+          allowed_modules: string | null;
+          permissions_json: string | null;
+        }
+      | undefined;
 
     let managerId: number;
-    let fullName: string;
-    let position: string;
+    let user: SessionUser;
 
     if (existingAdmin) {
       db.prepare('UPDATE employees SET username = ?, password_hash = ?, is_active = 1 WHERE id = ?').run(
@@ -95,35 +115,46 @@ authRouter.post('/setup', (req, res) => {
         existingAdmin.id
       );
       managerId = existingAdmin.id;
-      fullName = existingAdmin.full_name;
-      position = existingAdmin.position;
+      user = resolveEmployeeAccess({
+        id: managerId,
+        username,
+        full_name: existingAdmin.full_name,
+        role: existingAdmin.role,
+        position: existingAdmin.position,
+        allowed_modules: existingAdmin.allowed_modules,
+        permissions_json: existingAdmin.permissions_json,
+      });
     } else {
-      fullName = requireNonEmptyString(req.body?.fullName, 'نام و تخلص مدیر', 120);
-      position = 'مدیر مسئول کتابخانه مرکزی';
+      const fullName = requireNonEmptyString(req.body?.fullName, 'نام و تخلص مدیر', 120);
+      const position = 'مدیر مسئول کتابخانه مرکزی';
       let mgrCode = 'MGR-001';
       let seq = 1;
       while (db.prepare('SELECT id FROM employees WHERE UPPER(employee_code) = ?').get(mgrCode)) {
         seq += 1;
         mgrCode = `MGR-${String(seq).padStart(3, '0')}`;
       }
+      const adminRoleRow = db
+        .prepare('SELECT slug FROM roles WHERE is_admin = 1 ORDER BY sort_order ASC LIMIT 1')
+        .get() as { slug: string } | undefined;
+      const adminRoleSlug = adminRoleRow?.slug || 'manager';
+
       const result = db
         .prepare(
           `INSERT INTO employees (employee_code, full_name, position, department, hire_date, role, username, password_hash, is_active)
-           VALUES (?, ?, ?, 'مدیریت کتابخانه مرکزی', ?, 'manager', ?, ?, 1)`
+           VALUES (?, ?, ?, 'مدیریت کتابخانه مرکزی', ?, ?, ?, ?, 1)`
         )
-        .run(mgrCode, fullName, position, getLocalIsoDate(), username, passwordHash);
+        .run(mgrCode, fullName, position, getLocalIsoDate(), adminRoleSlug, username, passwordHash);
       managerId = Number(result.lastInsertRowid);
+      user = resolveEmployeeAccess({
+        id: managerId,
+        username,
+        full_name: fullName,
+        role: adminRoleSlug,
+        position,
+      });
     }
 
     const masterKey = ensureMasterKey();
-    const user: SessionUser = {
-      id: managerId,
-      username,
-      fullName,
-      role: 'manager',
-      position,
-    };
-
     const token = createSessionToken(user);
     recordAudit(user, 'راه‌اندازی اولیه', 'employee', managerId, 'تنظیم رمز عبور اولیه مدیر سیستم');
     res.status(201).json({ token, user, masterKey });
@@ -143,15 +174,17 @@ authRouter.post('/login', (req, res) => {
 
     const row = db
       .prepare(
-        'SELECT id, username, full_name, role, position, password_hash, is_active FROM employees WHERE lower(username) = ?'
+        'SELECT id, username, full_name, role, position, allowed_modules, permissions_json, password_hash, is_active FROM employees WHERE lower(username) = ?'
       )
       .get(username) as
       | {
           id: number;
           username: string;
           full_name: string;
-          role: 'manager' | 'librarian' | 'assistant';
+          role: string;
           position: string;
+          allowed_modules: string | null;
+          permissions_json: string | null;
           password_hash: string | null;
           is_active: number;
         }
@@ -162,10 +195,11 @@ authRouter.post('/login', (req, res) => {
       return;
     }
 
+    const resolvedUser = resolveEmployeeAccess(row);
     const envPasscode = getEnvPasscode();
     let authenticated = false;
 
-    if (envPasscode && row.role === 'manager') {
+    if (envPasscode && resolvedUser.isAdmin) {
       const providedBuf = Buffer.from(password, 'utf8');
       const expectedBuf = Buffer.from(envPasscode, 'utf8');
       if (providedBuf.length === expectedBuf.length && crypto.timingSafeEqual(providedBuf, expectedBuf)) {
@@ -185,13 +219,13 @@ authRouter.post('/login', (req, res) => {
     const rawLoginType = cleanString(req.body?.loginType, 20);
     if (rawLoginType) {
       const loginType = parseEnum(rawLoginType, ['manager', 'staff'] as const, 'نوع ورود');
-      if (loginType === 'manager' && row.role !== 'manager') {
+      if (loginType === 'manager' && !resolvedUser.isAdmin) {
         res.status(403).json({
           error: 'این حساب کاربری متعلق به همکاران کتابخانه است؛ لطفاً از تب «کارمندان» وارد شوید.',
         });
         return;
       }
-      if (loginType === 'staff' && row.role === 'manager') {
+      if (loginType === 'staff' && resolvedUser.isAdmin) {
         res.status(403).json({
           error: 'حساب مدیر کتابخانه باید از تب «مدیریت» وارد سامانه شود.',
         });
@@ -199,17 +233,9 @@ authRouter.post('/login', (req, res) => {
       }
     }
 
-    const user: SessionUser = {
-      id: row.id,
-      username: row.username,
-      fullName: row.full_name,
-      role: row.role,
-      position: row.position,
-    };
-
-    const token = createSessionToken(user);
-    recordAudit(user, 'ورود به سیستم', 'auth', row.id, `ورود کاربر ${row.username}`);
-    res.json({ token, user });
+    const token = createSessionToken(resolvedUser);
+    recordAudit(resolvedUser, 'ورود به سیستم', 'auth', row.id, `ورود کاربر ${row.username}`);
+    res.json({ token, user: resolvedUser });
   } catch (err) {
     if (err instanceof ValidationError) {
       res.status(err.status).json({ error: err.message });
@@ -240,7 +266,7 @@ authRouter.post('/change-password', requireAuth, (req: AuthenticatedRequest, res
 
     const envPasscode = getEnvPasscode();
     let verified = false;
-    if (envPasscode && row.role === 'manager') {
+    if (envPasscode && req.user?.isAdmin) {
       const providedBuf = Buffer.from(currentPassword, 'utf8');
       const expectedBuf = Buffer.from(envPasscode, 'utf8');
       if (providedBuf.length === expectedBuf.length && crypto.timingSafeEqual(providedBuf, expectedBuf)) {
@@ -269,12 +295,12 @@ authRouter.post('/change-password', requireAuth, (req: AuthenticatedRequest, res
   }
 });
 
-authRouter.get('/master-key', requireAuth, requireRole('manager'), (_req, res) => {
+authRouter.get('/master-key', requireAuth, requireAdminOnly, (_req, res) => {
   const masterKey = ensureMasterKey();
   res.json({ masterKey });
 });
 
-authRouter.post('/master-key/regenerate', requireAuth, requireRole('manager'), (req: AuthenticatedRequest, res) => {
+authRouter.post('/master-key/regenerate', requireAuth, requireAdminOnly, (req: AuthenticatedRequest, res) => {
   const masterKey = generateMasterKey();
   db.prepare('INSERT OR REPLACE INTO auth_recovery (id, master_key, updated_at) VALUES (1, ?, ?)').run(
     masterKey,
@@ -289,10 +315,12 @@ authRouter.post('/emergency-hint', (_req, res) => {
     const trial = getTrialStatus();
     const managerRow = db
       .prepare(
-        `SELECT id, username, full_name
-         FROM employees
-         WHERE role = 'manager' AND is_active = 1
-         ORDER BY id ASC
+        `SELECT e.id, e.username, e.full_name
+         FROM employees e
+         LEFT JOIN roles r ON r.slug = e.role
+         WHERE COALESCE(r.is_admin, CASE WHEN e.role = 'manager' THEN 1 ELSE 0 END) = 1
+           AND e.is_active = 1
+         ORDER BY e.id ASC
          LIMIT 1`
       )
       .get() as { id: number; username: string | null; full_name: string } | undefined;
@@ -359,18 +387,33 @@ authRouter.post('/recover-manager', (req, res) => {
 
     const managerRow = (
       db
-        .prepare("SELECT id, username, full_name, role, position FROM employees WHERE role = 'manager' AND is_active = 1 ORDER BY id ASC LIMIT 1")
+        .prepare(
+          `SELECT e.id, e.username, e.full_name, e.role, e.position, e.allowed_modules, e.permissions_json
+           FROM employees e
+           LEFT JOIN roles r ON r.slug = e.role
+           WHERE COALESCE(r.is_admin, CASE WHEN e.role = 'manager' THEN 1 ELSE 0 END) = 1
+             AND e.is_active = 1
+           ORDER BY e.id ASC LIMIT 1`
+        )
         .get() ||
       db
-        .prepare("SELECT id, username, full_name, role, position FROM employees WHERE role = 'manager' ORDER BY id ASC LIMIT 1")
+        .prepare(
+          `SELECT e.id, e.username, e.full_name, e.role, e.position, e.allowed_modules, e.permissions_json
+           FROM employees e
+           LEFT JOIN roles r ON r.slug = e.role
+           WHERE COALESCE(r.is_admin, CASE WHEN e.role = 'manager' THEN 1 ELSE 0 END) = 1
+           ORDER BY e.id ASC LIMIT 1`
+        )
         .get()
     ) as
       | {
           id: number;
           username: string | null;
           full_name: string;
-          role: 'manager';
+          role: string;
           position: string;
+          allowed_modules: string | null;
+          permissions_json: string | null;
         }
       | undefined;
 
@@ -387,13 +430,15 @@ authRouter.post('/recover-manager', (req, res) => {
       managerRow.id
     );
 
-    const user: SessionUser = {
+    const user = resolveEmployeeAccess({
       id: managerRow.id,
       username,
-      fullName: managerRow.full_name,
-      role: 'manager',
+      full_name: managerRow.full_name,
+      role: managerRow.role,
       position: managerRow.position,
-    };
+      allowed_modules: managerRow.allowed_modules,
+      permissions_json: managerRow.permissions_json,
+    });
 
     const token = createSessionToken(user);
     recordAudit(user, 'بازیابی رمز با شاه‌کلید', 'auth', managerRow.id, 'بازنشانی رمز عبور مدیر با شاه‌کلید');

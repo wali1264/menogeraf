@@ -1,10 +1,11 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { DoorOpen, LogOut, Search, Trash2, UserCheck, UserPlus, Users } from 'lucide-react';
-import { FACULTIES } from '../../config/modules.ts';
+import { DoorOpen, Edit3, LogOut, Search, Trash2, UserCheck, UserPlus, Users } from 'lucide-react';
+import { useAppConfig } from '../../context/AppConfigContext.tsx';
 import { apiFetch } from '../../services/api.ts';
 import type { SessionUser, Visitor } from '../../types/library.ts';
 import { formatShamsiDate, getLocalIsoDate, toEnDigits, toFaDigits } from '../../utils/format.ts';
 import {
+  ConfirmDeleteModal,
   EmptyState,
   MiniStatCard,
   Modal,
@@ -15,6 +16,11 @@ import {
 } from '../../components/common/UiPrimitives.tsx';
 
 export function VisitorsModule({ currentUser }: { currentUser: SessionUser }) {
+  const { activeFacultyNames, lists } = useAppConfig();
+  const canCreate = currentUser.isAdmin || currentUser.permissions.create;
+  const canEdit = currentUser.isAdmin || currentUser.permissions.edit;
+  const canDelete = currentUser.isAdmin || currentUser.permissions.delete;
+
   const [visitors, setVisitors] = useState<Visitor[]>([]);
   const [todayIso, setTodayIso] = useState(() => getLocalIsoDate());
   const [loading, setLoading] = useState(true);
@@ -24,16 +30,23 @@ export function VisitorsModule({ currentUser }: { currentUser: SessionUser }) {
   const [error, setError] = useState('');
 
   const [modalOpen, setModalOpen] = useState(false);
+  const [editingVisitor, setEditingVisitor] = useState<Visitor | null>(null);
   const [form, setForm] = useState({
     full_name: '',
     visitor_code: '',
     visitor_type: 'محصل' as Visitor['visitor_type'],
-    faculty: FACULTIES[0] as string,
-    purpose: 'مطالعه سالن' as Visitor['purpose'],
+    faculty: '',
+    purpose: 'مطالعه سالن',
+    visit_date: '',
+    check_in_time: '',
+    check_out_time: '',
     notes: '',
   });
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState('');
+
+  const [pendingDelete, setPendingDelete] = useState<Visitor | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   async function loadVisitors() {
     setLoading(true);
@@ -75,27 +88,84 @@ export function VisitorsModule({ currentUser }: { currentUser: SessionUser }) {
     });
   }, [visitors, search, filterMode, todayIso]);
 
-  async function handleCreate(e: React.FormEvent) {
+  const formFaculties = useMemo(() => {
+    if (!form.faculty || activeFacultyNames.includes(form.faculty)) return activeFacultyNames;
+    return [form.faculty, ...activeFacultyNames];
+  }, [activeFacultyNames, form.faculty]);
+
+  const formPurposes = useMemo(() => {
+    const base = lists.visitor_purposes.length > 0 ? lists.visitor_purposes : ['مطالعه سالن'];
+    if (!form.purpose || base.includes(form.purpose)) return base;
+    return [form.purpose, ...base];
+  }, [lists.visitor_purposes, form.purpose]);
+
+  function openCreateModal() {
+    setEditingVisitor(null);
+    setForm({
+      full_name: '',
+      visitor_code: '',
+      visitor_type: 'محصل',
+      faculty: activeFacultyNames[0] || '',
+      purpose: lists.visitor_purposes[0] || 'مطالعه سالن',
+      visit_date: '',
+      check_in_time: '',
+      check_out_time: '',
+      notes: '',
+    });
+    setFormError('');
+    setModalOpen(true);
+  }
+
+  function openEditModal(v: Visitor) {
+    setEditingVisitor(v);
+    setForm({
+      full_name: v.full_name,
+      visitor_code: v.visitor_code || '',
+      visitor_type: v.visitor_type,
+      faculty: v.faculty,
+      purpose: v.purpose,
+      visit_date: v.visit_date,
+      check_in_time: v.check_in_time,
+      check_out_time: v.check_out_time || '',
+      notes: v.notes || '',
+    });
+    setFormError('');
+    setModalOpen(true);
+  }
+
+  async function handleSave(e: React.FormEvent) {
     e.preventDefault();
     setFormError('');
     setSaving(true);
     try {
-      await apiFetch('/api/visitors', {
-        method: 'POST',
-        body: JSON.stringify(form),
-      });
+      if (editingVisitor) {
+        await apiFetch(`/api/visitors/${editingVisitor.id}`, {
+          method: 'PUT',
+          body: JSON.stringify(form),
+        });
+      } else {
+        await apiFetch('/api/visitors', {
+          method: 'POST',
+          body: JSON.stringify({
+            full_name: form.full_name,
+            visitor_code: form.visitor_code,
+            visitor_type: form.visitor_type,
+            faculty: form.faculty,
+            purpose: form.purpose,
+            notes: form.notes,
+          }),
+        });
+      }
       setModalOpen(false);
-      setForm({
-        full_name: '',
-        visitor_code: '',
-        visitor_type: 'محصل',
-        faculty: FACULTIES[0],
-        purpose: 'مطالعه سالن',
-        notes: '',
-      });
       await loadVisitors();
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : 'خطا در ثبت ورود مراجعه‌کننده');
+      setFormError(
+        err instanceof Error
+          ? err.message
+          : editingVisitor
+            ? 'خطا در ویرایش اطلاعات مراجعه‌کننده'
+            : 'خطا در ثبت ورود مراجعه‌کننده'
+      );
     } finally {
       setSaving(false);
     }
@@ -123,12 +193,19 @@ export function VisitorsModule({ currentUser }: { currentUser: SessionUser }) {
     }
   }
 
-  async function handleDelete(id: number) {
+  async function confirmDelete() {
+    if (!pendingDelete) return;
+    setDeleting(true);
+    setError('');
     try {
-      await apiFetch(`/api/visitors/${id}`, { method: 'DELETE' });
+      await apiFetch(`/api/visitors/${pendingDelete.id}`, { method: 'DELETE' });
+      setPendingDelete(null);
       await loadVisitors();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'خطا در حذف رکورد');
+      setPendingDelete(null);
+    } finally {
+      setDeleting(false);
     }
   }
 
@@ -186,19 +263,21 @@ export function VisitorsModule({ currentUser }: { currentUser: SessionUser }) {
 
         <div className="flex items-center gap-2.5 shrink-0">
           <PrintButton label="چاپ لیست" />
-          <button
-            type="button"
-            data-help="visitors.btn.create"
-            onClick={() => setModalOpen(true)}
-            className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-bold rounded-xl btn-3d-primary cursor-pointer whitespace-nowrap"
-          >
-            <UserPlus className="w-4 h-4" />
-            <span>ثبت ورود</span>
-          </button>
+          {canCreate && (
+            <button
+              type="button"
+              data-help="visitors.btn.create"
+              onClick={openCreateModal}
+              className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-bold rounded-xl btn-3d-primary cursor-pointer whitespace-nowrap"
+            >
+              <UserPlus className="w-4 h-4" />
+              <span>ثبت ورود</span>
+            </button>
+          )}
         </div>
       </div>
 
-      {stats.staleOpen > 0 && (
+      {stats.staleOpen > 0 && (canCreate || canEdit) && (
         <div className="no-print card-3d p-3.5 flex flex-wrap items-center justify-between gap-3 bg-amber-50/85 border-amber-200 text-xs text-amber-950">
           <span className="font-semibold">
             {toFaDigits(stats.staleOpen)} رکورد مراجعه‌کننده از روزهای گذشته بدون ساعت خروج باقی مانده است.
@@ -227,8 +306,8 @@ export function VisitorsModule({ currentUser }: { currentUser: SessionUser }) {
         <EmptyState
           title="مراجعه‌کننده‌ای یافت نشد"
           description="ورود محصلین و اساتید به سالن مطالعه را ثبت کنید."
-          actionLabel="ثبت ورود"
-          onAction={() => setModalOpen(true)}
+          actionLabel={canCreate ? 'ثبت ورود' : undefined}
+          onAction={canCreate ? openCreateModal : undefined}
           actionHelpId="visitors.btn.create"
         />
       ) : (
@@ -290,7 +369,7 @@ export function VisitorsModule({ currentUser }: { currentUser: SessionUser }) {
                     </td>
                     <td className="no-print py-4 px-5">
                       <div className="flex items-center justify-end gap-1.5">
-                        {!v.check_out_time && (
+                        {!v.check_out_time && (canCreate || canEdit) && (
                           <button
                             type="button"
                             data-help="visitors.action.checkout"
@@ -301,11 +380,22 @@ export function VisitorsModule({ currentUser }: { currentUser: SessionUser }) {
                             <span>ثبت خروج</span>
                           </button>
                         )}
-                        {currentUser.role === 'manager' && (
+                        {canEdit && (
+                          <button
+                            type="button"
+                            data-help="visitors.action.edit"
+                            onClick={() => openEditModal(v)}
+                            title="ویرایش"
+                            className="p-2 text-slate-500 hover:text-blue-600 hover:bg-blue-50 rounded-lg cursor-pointer"
+                          >
+                            <Edit3 className="w-4 h-4" />
+                          </button>
+                        )}
+                        {canDelete && (
                           <button
                             type="button"
                             data-help="visitors.action.delete"
-                            onClick={() => handleDelete(v.id)}
+                            onClick={() => setPendingDelete(v)}
                             title="حذف"
                             className="p-2 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg cursor-pointer"
                           >
@@ -322,8 +412,13 @@ export function VisitorsModule({ currentUser }: { currentUser: SessionUser }) {
         </div>
       )}
 
-      <Modal open={modalOpen} title="ثبت ورود مراجعه‌کننده" onClose={() => setModalOpen(false)} helpId="modal.visitorForm">
-        <form onSubmit={handleCreate} className="space-y-4">
+      <Modal
+        open={modalOpen}
+        title={editingVisitor ? `ویرایش مراجعه: ${editingVisitor.full_name}` : 'ثبت ورود مراجعه‌کننده'}
+        onClose={() => setModalOpen(false)}
+        helpId="modal.visitorForm"
+      >
+        <form onSubmit={handleSave} className="space-y-4">
           {formError && (
             <div className="p-3 text-xs font-medium text-rose-800 bg-rose-50 border border-rose-200 rounded-xl">
               {formError}
@@ -374,7 +469,7 @@ export function VisitorsModule({ currentUser }: { currentUser: SessionUser }) {
                 onChange={(e) => setForm({ ...form, faculty: e.target.value })}
                 className="w-full px-3.5 py-2.5 text-sm border border-slate-200 rounded-xl focus:outline-none focus:border-blue-600"
               >
-                {FACULTIES.map((f) => (
+                {formFaculties.map((f) => (
                   <option key={f} value={f}>
                     {f}
                   </option>
@@ -386,16 +481,61 @@ export function VisitorsModule({ currentUser }: { currentUser: SessionUser }) {
               <label className="block text-xs font-bold text-slate-700 mb-1.5">هدف مراجعه</label>
               <select
                 value={form.purpose}
-                onChange={(e) => setForm({ ...form, purpose: e.target.value as Visitor['purpose'] })}
+                onChange={(e) => setForm({ ...form, purpose: e.target.value })}
                 className="w-full px-3.5 py-2.5 text-sm border border-slate-200 rounded-xl focus:outline-none focus:border-blue-600"
               >
-                <option value="مطالعه سالن">مطالعه سالن</option>
-                <option value="تحقیق و مونوگراف">تحقیق و مونوگراف</option>
-                <option value="امانت و بازگشت">امانت و بازگشت</option>
-                <option value="منابع دیجیتال">منابع دیجیتال</option>
-                <option value="رزرو کتاب">رزرو کتاب</option>
+                {formPurposes.map((p) => (
+                  <option key={p} value={p}>
+                    {p}
+                  </option>
+                ))}
               </select>
             </div>
+
+            {editingVisitor && (
+              <>
+                <div data-help="visitors.form.visitDate">
+                  <label className="block text-xs font-bold text-slate-700 mb-1.5">تاریخ مراجعه</label>
+                  <input
+                    type="date"
+                    dir="ltr"
+                    required
+                    value={form.visit_date}
+                    onChange={(e) => setForm({ ...form, visit_date: e.target.value })}
+                    className="w-full px-3.5 py-2.5 text-sm font-mono-code border border-slate-200 rounded-xl focus:outline-none focus:border-blue-600"
+                  />
+                  {form.visit_date && (
+                    <div className="text-[11px] font-medium text-blue-600 mt-1 tabular-nums">
+                      معادل شمسی: {formatShamsiDate(form.visit_date, true)}
+                    </div>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div data-help="visitors.form.checkInTime">
+                    <label className="block text-xs font-bold text-slate-700 mb-1.5">ساعت ورود</label>
+                    <input
+                      type="time"
+                      dir="ltr"
+                      required
+                      value={form.check_in_time}
+                      onChange={(e) => setForm({ ...form, check_in_time: toEnDigits(e.target.value) })}
+                      className="w-full px-3 py-2.5 text-sm font-mono-code border border-slate-200 rounded-xl focus:outline-none focus:border-blue-600"
+                    />
+                  </div>
+                  <div data-help="visitors.form.checkOutTime">
+                    <label className="block text-xs font-bold text-slate-700 mb-1.5">ساعت خروج</label>
+                    <input
+                      type="time"
+                      dir="ltr"
+                      value={form.check_out_time}
+                      onChange={(e) => setForm({ ...form, check_out_time: toEnDigits(e.target.value) })}
+                      className="w-full px-3 py-2.5 text-sm font-mono-code border border-slate-200 rounded-xl focus:outline-none focus:border-blue-600"
+                    />
+                  </div>
+                </div>
+              </>
+            )}
 
             <div className="md:col-span-2" data-help="visitors.form.notes">
               <label className="block text-xs font-bold text-slate-700 mb-1.5">توضیحات</label>
@@ -423,11 +563,20 @@ export function VisitorsModule({ currentUser }: { currentUser: SessionUser }) {
               data-help="visitors.form.submit"
               className="px-5 py-2.5 text-xs font-bold rounded-xl btn-3d-primary disabled:opacity-60 cursor-pointer"
             >
-              {saving ? 'در حال ثبت...' : 'ثبت ورود'}
+              {saving ? 'در حال ذخیره...' : editingVisitor ? 'ذخیره تغییرات' : 'ثبت ورود'}
             </button>
           </div>
         </form>
       </Modal>
+
+      <ConfirmDeleteModal
+        open={Boolean(pendingDelete)}
+        title="حذف سابقه مراجعه‌کننده"
+        message={`آیا از حذف سابقه مراجعه «${pendingDelete?.full_name || ''}» در تاریخ ${pendingDelete?.visit_date ? formatShamsiDate(pendingDelete.visit_date) : ''} مطمئن هستید؟`}
+        deleting={deleting}
+        onCancel={() => setPendingDelete(null)}
+        onConfirm={confirmDelete}
+      />
     </div>
   );
 }

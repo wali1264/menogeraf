@@ -1,4 +1,4 @@
-export type UserRole = 'manager' | 'librarian' | 'assistant';
+export type UserRole = string;
 
 export type AppMode = 'professor' | 'recommended';
 
@@ -15,12 +15,67 @@ export type ModuleId =
   | 'reports'
   | 'settings';
 
+export interface UserPermissions {
+  create: boolean;
+  edit: boolean;
+  delete: boolean;
+  waive_fines: boolean;
+  manage_staff: boolean;
+  manage_settings: boolean;
+}
+
 export interface SessionUser {
   id: number;
   username: string;
   fullName: string;
   role: UserRole;
+  roleLabel: string;
+  isAdmin: boolean;
   position: string;
+  allowedModules: ModuleId[];
+  permissions: UserPermissions;
+}
+
+export interface FacultyItem {
+  id: number;
+  name: string;
+  is_active: number;
+  sort_order: number;
+}
+
+export interface RoleItem {
+  slug: string;
+  label: string;
+  is_admin: boolean;
+  is_system: boolean;
+  sort_order: number;
+  default_modules: ModuleId[];
+  default_permissions: UserPermissions;
+}
+
+export interface AppBootstrapConfig {
+  faculties: FacultyItem[];
+  roles: RoleItem[];
+  settings: {
+    library_name: string;
+    daily_fine_afn: string;
+    max_loan_days: string;
+    reservation_hold_hours: string;
+    default_renew_days: string;
+    default_member_validity_days: string;
+    default_max_loans_student: string;
+    default_max_loans_professor: string;
+    default_max_loans_staff: string;
+    library_phone: string;
+    library_address: string;
+    print_footer_note: string;
+  };
+  lists: {
+    book_languages: string[];
+    shift_halls: string[];
+    fine_reasons: string[];
+    visitor_purposes: string[];
+  };
 }
 
 export interface Book {
@@ -54,7 +109,11 @@ export interface Employee {
   email: string;
   hire_date: string;
   role: UserRole;
+  role_label?: string;
+  is_admin?: boolean;
   username: string | null;
+  allowed_modules: ModuleId[];
+  permissions: UserPermissions;
   is_active: number;
   has_password?: number;
   created_at: string;
@@ -81,7 +140,7 @@ export interface Visitor {
   visitor_code: string;
   visitor_type: 'محصل' | 'استاد' | 'مهمان';
   faculty: string;
-  purpose: 'مطالعه سالن' | 'تحقیق و مونوگراف' | 'امانت و بازگشت' | 'منابع دیجیتال' | 'رزرو کتاب';
+  purpose: string;
   visit_date: string;
   check_in_time: string;
   check_out_time: string;
@@ -158,6 +217,7 @@ export interface LoanPolicy {
   library_name: string;
   max_loan_days: number;
   daily_fine_afn: number;
+  default_renew_days?: number;
 }
 
 export interface ReturnPreview {

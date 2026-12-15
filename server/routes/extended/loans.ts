@@ -1,12 +1,13 @@
 import { Router } from 'express';
 import { db } from '../../db/connection.ts';
-import { recordAudit, requireAuth, type AuthenticatedRequest } from '../../security/auth.ts';
+import { recordAudit, requireAccess, requireAuth, type AuthenticatedRequest } from '../../security/auth.ts';
 import {
   addLocalDaysIso,
   addLocalDaysToIso,
   cleanString,
   getLocalDateTime,
   getLocalIsoDate,
+  isValidIsoDate,
   parsePositiveInt,
   ValidationError,
 } from '../../utils/validation.ts';
@@ -14,9 +15,16 @@ import { syncReservations } from '../core/reservations.ts';
 
 export const loansRouter = Router();
 
-function getLoanPolicy(): { library_name: string; max_loan_days: number; daily_fine_afn: number } {
+function getLoanPolicy(): {
+  library_name: string;
+  max_loan_days: number;
+  daily_fine_afn: number;
+  default_renew_days: number;
+} {
   const rows = db
-    .prepare("SELECT key, value FROM library_settings WHERE key IN ('library_name', 'max_loan_days', 'daily_fine_afn')")
+    .prepare(
+      "SELECT key, value FROM library_settings WHERE key IN ('library_name', 'max_loan_days', 'daily_fine_afn', 'default_renew_days')"
+    )
     .all() as Array<{ key: string; value: string }>;
 
   const map = new Map(rows.map((r) => [r.key, r.value]));
@@ -24,10 +32,13 @@ function getLoanPolicy(): { library_name: string; max_loan_days: number; daily_f
   const parsedMaxDays = rawMaxDays !== undefined ? Number(rawMaxDays) : 14;
   const rawFine = map.get('daily_fine_afn');
   const parsedFine = rawFine !== undefined ? Number(rawFine) : 20;
+  const rawRenew = map.get('default_renew_days');
+  const parsedRenew = rawRenew !== undefined ? Number(rawRenew) : 7;
   return {
     library_name: map.get('library_name') || 'کتابخانه مرکزی پوهنتون غرجستان',
     max_loan_days: Number.isFinite(parsedMaxDays) && parsedMaxDays > 0 ? parsedMaxDays : 14,
     daily_fine_afn: Number.isFinite(parsedFine) && parsedFine >= 0 ? parsedFine : 20,
+    default_renew_days: Number.isFinite(parsedRenew) && parsedRenew > 0 ? parsedRenew : 7,
   };
 }
 
@@ -119,7 +130,11 @@ const LOAN_SELECT_SQL = `
   LEFT JOIN employees e ON e.id = l.issued_by
 `;
 
-loansRouter.get('/', requireAuth, (req, res) => {
+loansRouter.get(
+  '/',
+  requireAuth,
+  requireAccess({ anyModule: ['loans', 'fines', 'members'] }),
+  (req, res) => {
   syncOverdueLoans();
   const policy = getLoanPolicy();
 
@@ -161,7 +176,11 @@ loansRouter.get('/', requireAuth, (req, res) => {
   res.json({ loans, policy });
 });
 
-loansRouter.get('/scan/:barcode', requireAuth, (req, res) => {
+loansRouter.get(
+  '/scan/:barcode',
+  requireAuth,
+  requireAccess({ anyModule: ['loans'] }),
+  (req, res) => {
   syncOverdueLoans();
   syncReservations();
   const policy = getLoanPolicy();
@@ -211,7 +230,11 @@ loansRouter.get('/scan/:barcode', requireAuth, (req, res) => {
   });
 });
 
-loansRouter.get('/:id/return-preview', requireAuth, (req, res) => {
+loansRouter.get(
+  '/:id/return-preview',
+  requireAuth,
+  requireAccess({ anyModule: ['loans'] }),
+  (req, res) => {
   try {
     syncOverdueLoans();
     const id = parsePositiveInt(req.params.id, 'شناسه امانت', 1);
@@ -255,7 +278,11 @@ loansRouter.get('/:id/return-preview', requireAuth, (req, res) => {
   }
 });
 
-loansRouter.post('/', requireAuth, (req: AuthenticatedRequest, res) => {
+loansRouter.post(
+  '/',
+  requireAuth,
+  requireAccess({ anyModule: ['loans', 'books', 'reservations', 'members'], permission: 'create' }),
+  (req: AuthenticatedRequest, res) => {
   try {
     syncOverdueLoans();
     const bookId = req.body?.book_id ? parsePositiveInt(req.body.book_id, 'کتاب', 1) : null;
@@ -362,7 +389,7 @@ loansRouter.post('/', requireAuth, (req: AuthenticatedRequest, res) => {
     const loanDays =
       rawLoanDays === undefined || rawLoanDays === null || String(rawLoanDays).trim() === ''
         ? policy.max_loan_days
-        : parsePositiveInt(rawLoanDays, 'مدت امانت (روز)', 1, 60);
+        : parsePositiveInt(rawLoanDays, 'مدت امانت (روز)', 1, 180);
     const loanDate = todayStr;
     const dueDate = addLocalDaysIso(loanDays);
     const notes = cleanString(req.body?.notes, 300);
@@ -420,7 +447,11 @@ loansRouter.post('/', requireAuth, (req: AuthenticatedRequest, res) => {
   }
 });
 
-loansRouter.post('/:id/return', requireAuth, (req: AuthenticatedRequest, res) => {
+loansRouter.post(
+  '/:id/return',
+  requireAuth,
+  requireAccess({ anyModule: ['loans'], anyPermission: ['create', 'edit'] }),
+  (req: AuthenticatedRequest, res) => {
   try {
     syncOverdueLoans();
     const id = parsePositiveInt(req.params.id, 'شناسه امانت', 1);
@@ -541,7 +572,11 @@ loansRouter.post('/:id/return', requireAuth, (req: AuthenticatedRequest, res) =>
   }
 });
 
-loansRouter.post('/:id/renew', requireAuth, (req: AuthenticatedRequest, res) => {
+loansRouter.post(
+  '/:id/renew',
+  requireAuth,
+  requireAccess({ anyModule: ['loans'], anyPermission: ['create', 'edit'] }),
+  (req: AuthenticatedRequest, res) => {
   try {
     syncOverdueLoans();
     const id = parsePositiveInt(req.params.id, 'شناسه امانت', 1);
@@ -596,7 +631,16 @@ loansRouter.post('/:id/renew', requireAuth, (req: AuthenticatedRequest, res) => 
       throw new ValidationError('به دلیل تعهد رزرو آماده تحویل، امکان تمدید این امانت وجود ندارد.');
     }
 
-    const renewDays = parsePositiveInt(req.body?.days ?? 7, 'تعداد روز تمدید', 1, 30);
+    const policy = getLoanPolicy();
+    const rawDays = req.body?.days;
+    const renewDays = parsePositiveInt(
+      rawDays !== undefined && rawDays !== null && String(rawDays).trim() !== ''
+        ? rawDays
+        : policy.default_renew_days,
+      'تعداد روز تمدید',
+      1,
+      60
+    );
     const baseIso = loan.due_date > todayIso ? loan.due_date : todayIso;
     const newDueDate = addLocalDaysToIso(baseIso, renewDays);
 
@@ -611,3 +655,138 @@ loansRouter.post('/:id/renew', requireAuth, (req: AuthenticatedRequest, res) => 
     res.status(500).json({ error: 'خطا در تمدید امانت' });
   }
 });
+
+loansRouter.put(
+  '/:id',
+  requireAuth,
+  requireAccess({ anyModule: ['loans'], permission: 'edit' }),
+  (req: AuthenticatedRequest, res) => {
+    try {
+      syncOverdueLoans();
+      const id = parsePositiveInt(req.params.id, 'شناسه امانت', 1);
+      const existing = db.prepare('SELECT * FROM loans WHERE id = ?').get(id) as
+        | { id: number; loan_date: string; due_date: string; status: string; notes: string }
+        | undefined;
+
+      if (!existing) {
+        res.status(404).json({ error: 'سابقه امانت یافت نشد.' });
+        return;
+      }
+
+      const dueDate = cleanString(req.body?.due_date, 20) || existing.due_date;
+      if (!isValidIsoDate(dueDate)) {
+        throw new ValidationError('فرمت تاریخ سررسید معتبر نیست.');
+      }
+      if (dueDate < existing.loan_date) {
+        throw new ValidationError('تاریخ سررسید نمی‌تواند زودتر از تاریخ ثبت امانت باشد.');
+      }
+
+      const notes = req.body?.notes !== undefined ? cleanString(req.body.notes, 300) : existing.notes;
+      const todayIso = getLocalIsoDate();
+      let nextStatus = existing.status;
+      if (existing.status !== 'برگشت‌داده‌شده') {
+        if (dueDate < todayIso) {
+          nextStatus = 'تاخیردار';
+        } else if (existing.status === 'تاخیردار') {
+          nextStatus = 'امانت';
+        }
+      }
+
+      db.prepare('UPDATE loans SET due_date = ?, status = ?, notes = ? WHERE id = ?').run(
+        dueDate,
+        nextStatus,
+        notes,
+        id
+      );
+
+      const policy = getLoanPolicy();
+      const updatedRaw = db.prepare(`${LOAN_SELECT_SQL} WHERE l.id = ?`).get(id) as unknown as RawLoanRow;
+      const updated = enrichLoan(updatedRaw, policy.daily_fine_afn);
+      recordAudit(
+        req.user,
+        'ویرایش امانت',
+        'loan',
+        id,
+        `اصلاح سررسید امانت «${updated.book_title}» (${updated.member_name}) به ${dueDate}`
+      );
+      res.json({ loan: updated });
+    } catch (err) {
+      if (err instanceof ValidationError) {
+        res.status(err.status).json({ error: err.message });
+        return;
+      }
+      res.status(500).json({ error: 'خطا در ویرایش امانت' });
+    }
+  }
+);
+
+loansRouter.delete(
+  '/:id',
+  requireAuth,
+  requireAccess({ anyModule: ['loans'], permission: 'delete' }),
+  (req: AuthenticatedRequest, res) => {
+    try {
+      const id = parsePositiveInt(req.params.id, 'شناسه امانت', 1);
+      const loan = db
+        .prepare(
+          `SELECT l.id, l.book_id, l.status, b.title AS book_title, m.full_name AS member_name
+           FROM loans l
+           JOIN books b ON b.id = l.book_id
+           JOIN members m ON m.id = l.member_id
+           WHERE l.id = ?`
+        )
+        .get(id) as
+        | { id: number; book_id: number; status: string; book_title: string; member_name: string }
+        | undefined;
+
+      if (!loan) {
+        res.status(404).json({ error: 'سابقه امانت یافت نشد.' });
+        return;
+      }
+
+      const paidFine = db
+        .prepare("SELECT id FROM fines WHERE loan_id = ? AND (paid_amount_afn > 0 OR status = 'تسویه‌شده') LIMIT 1")
+        .get(id);
+      if (paidFine) {
+        res.status(409).json({
+          error: 'برای این امانت جریمه پرداخت‌شده ثبت شده است و برای حفظ سوابق مالی قابل حذف نیست.',
+        });
+        return;
+      }
+
+      const nowDateTime = getLocalDateTime();
+      db.exec('BEGIN');
+      try {
+        db.prepare('DELETE FROM fines WHERE loan_id = ?').run(id);
+        db.prepare('DELETE FROM loans WHERE id = ?').run(id);
+
+        if (loan.status !== 'برگشت‌داده‌شده') {
+          db.prepare(
+            'UPDATE books SET available_copies = MIN(total_copies, available_copies + 1), updated_at = ? WHERE id = ?'
+          ).run(nowDateTime, loan.book_id);
+          syncReservations(loan.book_id);
+        }
+
+        db.exec('COMMIT');
+      } catch (txErr) {
+        db.exec('ROLLBACK');
+        throw txErr;
+      }
+
+      recordAudit(
+        req.user,
+        'حذف امانت',
+        'loan',
+        id,
+        `حذف سابقه امانت «${loan.book_title}» برای ${loan.member_name}${loan.status !== 'برگشت‌داده‌شده' ? ' و بازگرداندن نسخه به مخزن' : ''}`
+      );
+      res.json({ success: true });
+    } catch (err) {
+      if (err instanceof ValidationError) {
+        res.status(err.status).json({ error: err.message });
+        return;
+      }
+      res.status(500).json({ error: 'خطا در حذف سابقه امانت' });
+    }
+  }
+);

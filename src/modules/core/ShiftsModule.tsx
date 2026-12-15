@@ -1,9 +1,11 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { CalendarClock, CalendarPlus, CheckCircle2, Clock, Edit3, PlayCircle, Search, Trash2, UserX } from 'lucide-react';
+import { useAppConfig } from '../../context/AppConfigContext.tsx';
 import { apiFetch } from '../../services/api.ts';
 import type { Employee, SessionUser, Shift } from '../../types/library.ts';
 import { formatShamsiDate, toEnDigits, toFaDigits } from '../../utils/format.ts';
 import {
+  ConfirmDeleteModal,
   EmptyState,
   MiniStatCard,
   Modal,
@@ -14,6 +16,7 @@ import {
 } from '../../components/common/UiPrimitives.tsx';
 
 export function ShiftsModule({ currentUser }: { currentUser: SessionUser }) {
+  const { lists } = useAppConfig();
   const [shifts, setShifts] = useState<Shift[]>([]);
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [loading, setLoading] = useState(true);
@@ -36,7 +39,12 @@ export function ShiftsModule({ currentUser }: { currentUser: SessionUser }) {
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState('');
 
-  const isManager = currentUser.role === 'manager';
+  const [pendingDelete, setPendingDelete] = useState<Shift | null>(null);
+  const [deleting, setDeleting] = useState(false);
+
+  const canManageStaff = currentUser.isAdmin || currentUser.permissions.manage_staff;
+  const canUpdateStatus = canManageStaff || currentUser.permissions.edit || currentUser.permissions.create;
+  const canDelete = currentUser.isAdmin || (canManageStaff && currentUser.permissions.delete);
 
   async function loadData() {
     setLoading(true);
@@ -160,12 +168,19 @@ export function ShiftsModule({ currentUser }: { currentUser: SessionUser }) {
     }
   }
 
-  async function handleDelete(id: number) {
+  async function confirmDelete() {
+    if (!pendingDelete) return;
+    setDeleting(true);
+    setError('');
     try {
-      await apiFetch(`/api/shifts/${id}`, { method: 'DELETE' });
+      await apiFetch(`/api/shifts/${pendingDelete.id}`, { method: 'DELETE' });
+      setPendingDelete(null);
       await loadData();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'خطا در حذف شیفت');
+      setPendingDelete(null);
+    } finally {
+      setDeleting(false);
     }
   }
 
@@ -255,7 +270,7 @@ export function ShiftsModule({ currentUser }: { currentUser: SessionUser }) {
             </button>
           )}
           <PrintButton label="چاپ برنامه" />
-          {isManager && (
+          {canManageStaff && (
             <button
               type="button"
               data-help="shifts.btn.create"
@@ -281,8 +296,8 @@ export function ShiftsModule({ currentUser }: { currentUser: SessionUser }) {
         <EmptyState
           title="شیفتی مطابق فیلتر یافت نشد"
           description="برنامه شیفت‌های صبح و بعدازظهر کارمندان را تعریف کنید."
-          actionLabel={isManager ? 'تعیین شیفت جدید' : undefined}
-          onAction={isManager ? openNewShift : undefined}
+          actionLabel={canManageStaff ? 'تعیین شیفت جدید' : undefined}
+          onAction={canManageStaff ? openNewShift : undefined}
           actionHelpId="shifts.btn.create"
         />
       ) : (
@@ -326,16 +341,18 @@ export function ShiftsModule({ currentUser }: { currentUser: SessionUser }) {
                       <div className="flex items-center justify-end gap-1.5">
                         {s.status === 'برنامه‌ریزی‌شده' && (
                           <>
-                            <button
-                              type="button"
-                              data-help="shifts.action.start"
-                              onClick={() => updateStatus(s.id, 'در حال اجرا')}
-                              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-blue-700 bg-blue-50 border border-blue-200/80 rounded-lg hover:bg-blue-100 cursor-pointer"
-                            >
-                              <PlayCircle className="w-3.5 h-3.5" />
-                              <span>شروع</span>
-                            </button>
-                            {isManager && (
+                            {canUpdateStatus && (
+                              <button
+                                type="button"
+                                data-help="shifts.action.start"
+                                onClick={() => updateStatus(s.id, 'در حال اجرا')}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-blue-700 bg-blue-50 border border-blue-200/80 rounded-lg hover:bg-blue-100 cursor-pointer"
+                              >
+                                <PlayCircle className="w-3.5 h-3.5" />
+                                <span>شروع</span>
+                              </button>
+                            )}
+                            {canManageStaff && (
                               <button
                                 type="button"
                                 data-help="shifts.action.absent"
@@ -349,7 +366,7 @@ export function ShiftsModule({ currentUser }: { currentUser: SessionUser }) {
                             )}
                           </>
                         )}
-                        {s.status === 'در حال اجرا' && (
+                        {s.status === 'در حال اجرا' && canUpdateStatus && (
                           <button
                             type="button"
                             data-help="shifts.action.finish"
@@ -360,27 +377,27 @@ export function ShiftsModule({ currentUser }: { currentUser: SessionUser }) {
                             <span>پایان</span>
                           </button>
                         )}
-                        {isManager && (
-                          <>
-                            <button
-                              type="button"
-                              data-help="shifts.action.edit"
-                              onClick={() => openEditShift(s)}
-                              title="ویرایش شیفت"
-                              className="p-2 text-slate-500 hover:text-blue-600 hover:bg-blue-50 rounded-lg cursor-pointer"
-                            >
-                              <Edit3 className="w-4 h-4" />
-                            </button>
-                            <button
-                              type="button"
-                              data-help="shifts.action.delete"
-                              onClick={() => handleDelete(s.id)}
-                              title="حذف"
-                              className="p-2 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg cursor-pointer"
-                            >
-                              <Trash2 className="w-4 h-4" />
-                            </button>
-                          </>
+                        {canManageStaff && (
+                          <button
+                            type="button"
+                            data-help="shifts.action.edit"
+                            onClick={() => openEditShift(s)}
+                            title="ویرایش شیفت"
+                            className="p-2 text-slate-500 hover:text-blue-600 hover:bg-blue-50 rounded-lg cursor-pointer"
+                          >
+                            <Edit3 className="w-4 h-4" />
+                          </button>
+                        )}
+                        {canDelete && (
+                          <button
+                            type="button"
+                            data-help="shifts.action.delete"
+                            onClick={() => setPendingDelete(s)}
+                            title="حذف"
+                            className="p-2 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg cursor-pointer"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
                         )}
                       </div>
                     </td>
@@ -484,11 +501,35 @@ export function ShiftsModule({ currentUser }: { currentUser: SessionUser }) {
               <label className="block text-xs font-bold text-slate-700 mb-1.5">محل استقرار / سالن</label>
               <input
                 type="text"
+                list="shift-halls-options"
                 value={form.hall_name}
                 onChange={(e) => setForm({ ...form, hall_name: toEnDigits(e.target.value) })}
                 placeholder="مثلاً سالن مطالعه عمومی"
                 className="w-full px-3.5 py-2.5 text-sm border border-slate-200 rounded-xl focus:outline-none focus:border-blue-600"
               />
+              <datalist id="shift-halls-options">
+                {lists.shift_halls.map((h) => (
+                  <option key={h} value={h} />
+                ))}
+              </datalist>
+              {lists.shift_halls.length > 0 && (
+                <div className="flex flex-wrap gap-1.5 mt-2">
+                  {lists.shift_halls.map((hall) => (
+                    <button
+                      key={hall}
+                      type="button"
+                      onClick={() => setForm((prev) => ({ ...prev, hall_name: hall }))}
+                      className={`px-2.5 py-1 text-[11px] font-semibold rounded-lg border cursor-pointer transition-colors ${
+                        form.hall_name === hall
+                          ? 'bg-blue-50 text-blue-700 border-blue-200'
+                          : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                      }`}
+                    >
+                      {hall}
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
 
             {editingShift && (
@@ -538,6 +579,15 @@ export function ShiftsModule({ currentUser }: { currentUser: SessionUser }) {
           </div>
         </form>
       </Modal>
+
+      <ConfirmDeleteModal
+        open={Boolean(pendingDelete)}
+        title="حذف شیفت کاری"
+        message={`آیا از حذف شیفت کاری «${pendingDelete?.employee_name || ''}» در تاریخ ${pendingDelete?.shift_date ? formatShamsiDate(pendingDelete.shift_date) : ''} (${pendingDelete?.hall_name || ''}) مطمئن هستید؟`}
+        deleting={deleting}
+        onCancel={() => setPendingDelete(null)}
+        onConfirm={confirmDelete}
+      />
     </div>
   );
 }

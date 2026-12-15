@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { db } from '../../db/connection.ts';
-import { requireAuth } from '../../security/auth.ts';
-import { cleanString, getLocalIsoDate, isValidIsoDate } from '../../utils/validation.ts';
+import { requireAccess, requireAuth } from '../../security/auth.ts';
+import { cleanString, getLocalIsoDate, isValidIsoDate, toJalaliYearMonth } from '../../utils/validation.ts';
 import { syncReservations } from '../core/reservations.ts';
 
 export const reportsRouter = Router();
@@ -39,7 +39,7 @@ function getDailyFinePolicy(): { library_name: string; daily_fine_afn: number } 
   };
 }
 
-reportsRouter.get('/', requireAuth, (req, res) => {
+reportsRouter.get('/', requireAuth, requireAccess({ anyModule: ['reports'] }), (req, res) => {
   syncLiveStatusesForReports();
   const policy = getDailyFinePolicy();
   const todayStr = getLocalIsoDate();
@@ -351,43 +351,51 @@ reportsRouter.get('/', requireAuth, (req, res) => {
     )
     .all(...fineParams);
 
-  // 12. Monthly Circulation & Visitor Trends (shared last 6 active months across all metrics)
-  const monthlyLoans = db
+  // 12. Monthly Circulation & Visitor Trends (grouped accurately by Jalali/Shamsi month)
+  const loanDates = db
     .prepare(
-      `SELECT substr(l.loan_date, 1, 7) AS month, COUNT(*) AS count
+      `SELECT l.loan_date
        FROM loans l
        JOIN members m ON m.id = l.member_id
-       ${loanWhere}
-       GROUP BY substr(l.loan_date, 1, 7)`
+       ${loanWhere}`
     )
-    .all(...loanParams) as unknown as Array<{ month: string; count: number }>;
+    .all(...loanParams) as unknown as Array<{ loan_date: string }>;
 
-  const monthlyVisitors = db
+  const visitorDates = db
     .prepare(
-      `SELECT substr(visit_date, 1, 7) AS month, COUNT(*) AS count
-       FROM visitors ${visitorWhere}
-       GROUP BY substr(visit_date, 1, 7)`
+      `SELECT visit_date
+       FROM visitors ${visitorWhere}`
     )
-    .all(...visitorParams) as unknown as Array<{ month: string; count: number }>;
+    .all(...visitorParams) as unknown as Array<{ visit_date: string }>;
 
-  const monthlyFines = db
+  const fineRows = db
     .prepare(
-      `SELECT substr(f.recorded_at, 1, 7) AS month, COALESCE(SUM(f.amount_afn), 0) AS total_afn
+      `SELECT f.recorded_at, f.amount_afn
        FROM fines f
        JOIN members m ON m.id = f.member_id
-       ${fineWhere}
-       GROUP BY substr(f.recorded_at, 1, 7)`
+       ${fineWhere}`
     )
-    .all(...fineParams) as unknown as Array<{ month: string; total_afn: number }>;
+    .all(...fineParams) as unknown as Array<{ recorded_at: string; amount_afn: number }>;
 
-  const monthsSet = new Set<string>([
-    ...monthlyLoans.map((r) => r.month),
-    ...monthlyVisitors.map((r) => r.month),
-    ...monthlyFines.map((r) => r.month),
-  ]);
-  const loanMap = new Map(monthlyLoans.map((r) => [r.month, Number(r.count || 0)]));
-  const visitorMap = new Map(monthlyVisitors.map((r) => [r.month, Number(r.count || 0)]));
-  const fineMap = new Map(monthlyFines.map((r) => [r.month, Number(r.total_afn || 0)]));
+  const loanMap = new Map<string, number>();
+  for (const row of loanDates) {
+    const ym = toJalaliYearMonth(row.loan_date);
+    if (ym) loanMap.set(ym, (loanMap.get(ym) ?? 0) + 1);
+  }
+
+  const visitorMap = new Map<string, number>();
+  for (const row of visitorDates) {
+    const ym = toJalaliYearMonth(row.visit_date);
+    if (ym) visitorMap.set(ym, (visitorMap.get(ym) ?? 0) + 1);
+  }
+
+  const fineMap = new Map<string, number>();
+  for (const row of fineRows) {
+    const ym = toJalaliYearMonth(row.recorded_at);
+    if (ym) fineMap.set(ym, (fineMap.get(ym) ?? 0) + Number(row.amount_afn || 0));
+  }
+
+  const monthsSet = new Set<string>([...loanMap.keys(), ...visitorMap.keys(), ...fineMap.keys()]);
 
   const monthlyTrend = Array.from(monthsSet)
     .filter(Boolean)

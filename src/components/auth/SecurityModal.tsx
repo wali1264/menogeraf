@@ -117,7 +117,7 @@ export function SecurityModal({
   const [copied, setCopied] = useState(false);
   const [regenerating, setRegenerating] = useState(false);
 
-  const isManager = currentUser.role === 'manager';
+  const isManager = currentUser.isAdmin;
 
   useEffect(() => {
     if (!open) return;

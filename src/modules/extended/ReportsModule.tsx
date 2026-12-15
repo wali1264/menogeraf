@@ -11,7 +11,7 @@ import {
   TrendingUp,
   Users,
 } from 'lucide-react';
-import { FACULTIES } from '../../config/modules.ts';
+import { useAppConfig } from '../../context/AppConfigContext.tsx';
 import { apiFetch } from '../../services/api.ts';
 import type { ReportsData } from '../../types/library.ts';
 import {
@@ -51,10 +51,13 @@ const SHAMSI_MONTH_NAMES = [
 function formatShamsiYearMonth(ym: string): string {
   const parts = ym.split('-');
   if (parts.length !== 2) return toFaDigits(ym);
-  const gy = Number(parts[0]);
-  const gm = Number(parts[1]);
-  if (!gy || !gm) return toFaDigits(ym);
-  const [jy, jm] = gregorianToJalali(gy, gm, 15);
+  const year = Number(parts[0]);
+  const month = Number(parts[1]);
+  if (!year || !month || month < 1 || month > 12) return toFaDigits(ym);
+  if (year < 1700) {
+    return `${SHAMSI_MONTH_NAMES[month - 1] ?? ''} ${toFaDigits(year)}`;
+  }
+  const [jy, jm] = gregorianToJalali(year, month, 15);
   return `${SHAMSI_MONTH_NAMES[jm - 1] ?? ''} ${toFaDigits(jy)}`;
 }
 
@@ -87,6 +90,7 @@ function isoDaysAgo(days: number): string {
 }
 
 export function ReportsModule() {
+  const { activeFacultyNames } = useAppConfig();
   const [data, setData] = useState<ReportsData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -95,6 +99,14 @@ export function ReportsModule() {
   const [fromDate, setFromDate] = useState('');
   const [toDate, setToDate] = useState('');
   const [facultyFilter, setFacultyFilter] = useState('همه');
+
+  const facultyOptions = useMemo(() => {
+    const set = new Set(activeFacultyNames);
+    data?.booksByFaculty.forEach((b) => {
+      if (b.faculty) set.add(b.faculty);
+    });
+    return Array.from(set);
+  }, [activeFacultyNames, data]);
 
   const dateRangeInvalid = Boolean(fromDate && toDate && fromDate > toDate);
 
@@ -405,7 +417,7 @@ export function ReportsModule() {
               className="w-full px-3 py-2 text-xs font-semibold bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:border-blue-600"
             >
               <option value="همه">همه پوهنځی‌های پوهنتون</option>
-              {FACULTIES.map((f) => (
+              {facultyOptions.map((f) => (
                 <option key={f} value={f}>
                   {f}
                 </option>

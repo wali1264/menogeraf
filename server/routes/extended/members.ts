@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { db } from '../../db/connection.ts';
-import { recordAudit, requireAuth, requireRole, type AuthenticatedRequest } from '../../security/auth.ts';
+import { recordAudit, requireAccess, requireAuth, type AuthenticatedRequest } from '../../security/auth.ts';
 import {
   addLocalDaysIso,
   addLocalDaysToIso,
@@ -18,6 +18,30 @@ export const membersRouter = Router();
 
 const MEMBER_TYPES = ['محصل', 'استاد', 'کارمند علمی'] as const;
 const MEMBER_STATUSES = ['فعال', 'تعلیق', 'منقضی'] as const;
+
+function getMemberDefaults(memberType: (typeof MEMBER_TYPES)[number]): { validityDays: number; maxLoans: number } {
+  const rows = db
+    .prepare(
+      `SELECT key, value FROM library_settings
+       WHERE key IN ('default_member_validity_days', 'default_max_loans_student', 'default_max_loans_professor', 'default_max_loans_staff')`
+    )
+    .all() as Array<{ key: string; value: string }>;
+  const map = new Map(rows.map((r) => [r.key, r.value]));
+  const validityRaw = Number(map.get('default_member_validity_days') || 365);
+  const validityDays = Number.isFinite(validityRaw) && validityRaw >= 30 ? validityRaw : 365;
+
+  const key =
+    memberType === 'استاد'
+      ? 'default_max_loans_professor'
+      : memberType === 'کارمند علمی'
+        ? 'default_max_loans_staff'
+        : 'default_max_loans_student';
+  const fallbackLoans = memberType === 'استاد' ? 6 : memberType === 'کارمند علمی' ? 4 : 3;
+  const maxLoansRaw = Number(map.get(key) || fallbackLoans);
+  const maxLoans = Number.isFinite(maxLoansRaw) && maxLoansRaw >= 1 ? maxLoansRaw : fallbackLoans;
+
+  return { validityDays, maxLoans };
+}
 
 function syncExpiredMembers(): void {
   const todayStr = getLocalIsoDate();
@@ -38,7 +62,11 @@ const MEMBER_SELECT_SQL = `
   FROM members m
 `;
 
-membersRouter.get('/', requireAuth, (req, res) => {
+membersRouter.get(
+  '/',
+  requireAuth,
+  requireAccess({ anyModule: ['members', 'loans', 'fines', 'reservations', 'reports'] }),
+  (req, res) => {
   syncExpiredMembers();
 
   const q = cleanString(req.query.q, 100);
@@ -72,7 +100,11 @@ membersRouter.get('/', requireAuth, (req, res) => {
   res.json({ members: rows });
 });
 
-membersRouter.get('/:id/profile', requireAuth, (req, res) => {
+membersRouter.get(
+  '/:id/profile',
+  requireAuth,
+  requireAccess({ anyModule: ['members', 'loans', 'fines'] }),
+  (req, res) => {
   try {
     syncExpiredMembers();
     const id = parsePositiveInt(req.params.id, 'شناسه عضو', 1);
@@ -135,7 +167,11 @@ membersRouter.get('/:id/profile', requireAuth, (req, res) => {
   }
 });
 
-membersRouter.post('/', requireAuth, (req: AuthenticatedRequest, res) => {
+membersRouter.post(
+  '/',
+  requireAuth,
+  requireAccess({ anyModule: ['members'], permission: 'create' }),
+  (req: AuthenticatedRequest, res) => {
   try {
     const memberCode = requireNonEmptyString(req.body?.member_code, 'شماره عضویت', 40).toUpperCase();
     const fullName = requireNonEmptyString(req.body?.full_name, 'نام کامل عضو', 120);
@@ -144,7 +180,8 @@ membersRouter.post('/', requireAuth, (req: AuthenticatedRequest, res) => {
     const semesterOrRank = cleanString(req.body?.semester_or_rank, 80);
     const phone = cleanString(req.body?.phone, 30);
     const email = cleanString(req.body?.email, 120);
-    const maxLoans = parsePositiveInt(req.body?.max_loans ?? 3, 'سقف مجاز امانت', 1, 20);
+    const defaults = getMemberDefaults(memberType);
+    const maxLoans = parsePositiveInt(req.body?.max_loans ?? defaults.maxLoans, 'سقف مجاز امانت', 1, 20);
     const rawJoined = cleanString(req.body?.joined_date, 20);
     if (rawJoined && !isValidIsoDate(rawJoined)) {
       throw new ValidationError('فرمت تاریخ ثبت عضویت معتبر نیست.');
@@ -154,7 +191,7 @@ membersRouter.post('/', requireAuth, (req: AuthenticatedRequest, res) => {
       throw new ValidationError('فرمت تاریخ انقضای عضویت معتبر نیست.');
     }
     const joinedDate = rawJoined || getLocalIsoDate();
-    const expiryDate = rawExpiry || addLocalDaysIso(365);
+    const expiryDate = rawExpiry || addLocalDaysIso(defaults.validityDays);
 
     const dup = db.prepare('SELECT id FROM members WHERE UPPER(member_code) = ?').get(memberCode);
     if (dup) {
@@ -192,7 +229,11 @@ membersRouter.post('/', requireAuth, (req: AuthenticatedRequest, res) => {
   }
 });
 
-membersRouter.put('/:id', requireAuth, (req: AuthenticatedRequest, res) => {
+membersRouter.put(
+  '/:id',
+  requireAuth,
+  requireAccess({ anyModule: ['members'], permission: 'edit' }),
+  (req: AuthenticatedRequest, res) => {
   try {
     const id = parsePositiveInt(req.params.id, 'شناسه عضو', 1);
     const existing = db.prepare('SELECT * FROM members WHERE id = ?').get(id) as
@@ -264,10 +305,19 @@ membersRouter.put('/:id', requireAuth, (req: AuthenticatedRequest, res) => {
   }
 });
 
-membersRouter.post('/:id/renew', requireAuth, (req: AuthenticatedRequest, res) => {
+membersRouter.post(
+  '/:id/renew',
+  requireAuth,
+  requireAccess({ anyModule: ['members'], anyPermission: ['create', 'edit'] }),
+  (req: AuthenticatedRequest, res) => {
   try {
     const id = parsePositiveInt(req.params.id, 'شناسه عضو', 1);
-    const days = parsePositiveInt(req.body?.days ?? 365, 'مدت تمدید (روز)', 30, 1825);
+    const defaultDays = getMemberDefaults('محصل').validityDays;
+    const rawDays = req.body?.days;
+    const days =
+      rawDays === undefined || rawDays === null || String(rawDays).trim() === ''
+        ? defaultDays
+        : parsePositiveInt(rawDays, 'مدت تمدید (روز)', 30, 1825);
     const existing = db.prepare('SELECT id, full_name, expiry_date, status FROM members WHERE id = ?').get(id) as
       | { id: number; full_name: string; expiry_date: string; status: string }
       | undefined;
@@ -306,7 +356,11 @@ membersRouter.post('/:id/renew', requireAuth, (req: AuthenticatedRequest, res) =
   }
 });
 
-membersRouter.patch('/:id/status', requireAuth, (req: AuthenticatedRequest, res) => {
+membersRouter.patch(
+  '/:id/status',
+  requireAuth,
+  requireAccess({ anyModule: ['members'], permission: 'edit' }),
+  (req: AuthenticatedRequest, res) => {
   try {
     const id = parsePositiveInt(req.params.id, 'شناسه عضو', 1);
     const status = parseEnum(req.body?.status, MEMBER_STATUSES, 'وضعیت عضویت');
@@ -338,7 +392,11 @@ membersRouter.patch('/:id/status', requireAuth, (req: AuthenticatedRequest, res)
   }
 });
 
-membersRouter.delete('/:id', requireAuth, requireRole('manager'), (req: AuthenticatedRequest, res) => {
+membersRouter.delete(
+  '/:id',
+  requireAuth,
+  requireAccess({ anyModule: ['members'], permission: 'delete' }),
+  (req: AuthenticatedRequest, res) => {
   try {
     const id = parsePositiveInt(req.params.id, 'شناسه عضو', 1);
     const existing = db.prepare('SELECT id, member_code FROM members WHERE id = ?').get(id) as

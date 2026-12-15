@@ -2,6 +2,16 @@ import crypto from 'node:crypto';
 import type { Request, Response, NextFunction } from 'express';
 import { db } from '../db/connection.ts';
 import { getLocalDateTime } from '../utils/validation.ts';
+import {
+  ALL_MODULES,
+  DEFAULT_ROLE_SEED,
+  EMPTY_PERMISSIONS,
+  FULL_PERMISSIONS,
+  sanitizeModuleList,
+  sanitizePermissions,
+  type ModuleId,
+  type UserPermissions,
+} from './permissions.ts';
 
 let cachedSessionSecret: string | null = null;
 
@@ -40,12 +50,94 @@ export interface SessionUser {
   id: number;
   username: string;
   fullName: string;
-  role: 'manager' | 'librarian' | 'assistant';
+  role: string;
+  roleLabel: string;
+  isAdmin: boolean;
   position: string;
+  allowedModules: ModuleId[];
+  permissions: UserPermissions;
 }
 
 export interface AuthenticatedRequest extends Request {
   user?: SessionUser;
+}
+
+export interface RoleDefinitionRow {
+  slug: string;
+  label: string;
+  is_admin: number;
+  is_system: number;
+  default_modules: string;
+  default_permissions: string;
+  sort_order: number;
+}
+
+export function resolveEmployeeAccess(row: {
+  id: number;
+  username: string | null;
+  full_name: string;
+  role: string;
+  position: string;
+  allowed_modules?: string | null;
+  permissions_json?: string | null;
+}): SessionUser {
+  const roleRow = db
+    .prepare('SELECT slug, label, is_admin, default_modules, default_permissions FROM roles WHERE slug = ?')
+    .get(row.role) as
+    | { slug: string; label: string; is_admin: number; default_modules: string; default_permissions: string }
+    | undefined;
+
+  const fallbackSeed = DEFAULT_ROLE_SEED.find((r) => r.slug === row.role);
+  const isAdmin = roleRow ? roleRow.is_admin === 1 : row.role === 'manager';
+  const roleLabel = roleRow?.label || fallbackSeed?.label || row.role;
+
+  if (isAdmin) {
+    return {
+      id: row.id,
+      username: row.username || 'admin',
+      fullName: row.full_name,
+      role: row.role,
+      roleLabel,
+      isAdmin: true,
+      position: row.position,
+      allowedModules: [...ALL_MODULES],
+      permissions: { ...FULL_PERMISSIONS },
+    };
+  }
+
+  const roleDefaultModules = roleRow
+    ? sanitizeModuleList(roleRow.default_modules, ['dashboard'])
+    : fallbackSeed
+      ? [...fallbackSeed.default_modules]
+      : (['dashboard'] as ModuleId[]);
+
+  const roleDefaultPerms = roleRow
+    ? sanitizePermissions(roleRow.default_permissions, EMPTY_PERMISSIONS)
+    : fallbackSeed
+      ? { ...fallbackSeed.default_permissions }
+      : { ...EMPTY_PERMISSIONS };
+
+  const allowedModules =
+    row.allowed_modules !== null && row.allowed_modules !== undefined && row.allowed_modules.trim() !== ''
+      ? sanitizeModuleList(row.allowed_modules, roleDefaultModules)
+      : roleDefaultModules;
+
+  const permissions =
+    row.permissions_json !== null && row.permissions_json !== undefined && row.permissions_json.trim() !== ''
+      ? sanitizePermissions(row.permissions_json, roleDefaultPerms)
+      : roleDefaultPerms;
+
+  return {
+    id: row.id,
+    username: row.username || 'staff',
+    fullName: row.full_name,
+    role: row.role,
+    roleLabel,
+    isAdmin: false,
+    position: row.position,
+    allowedModules,
+    permissions,
+  };
 }
 
 export function hashPassword(password: string): string {
@@ -123,15 +215,17 @@ export function requireAuth(req: AuthenticatedRequest, res: Response, next: Next
 
   const row = db
     .prepare(
-      'SELECT id, username, full_name, role, position, is_active FROM employees WHERE id = ?'
+      'SELECT id, username, full_name, role, position, allowed_modules, permissions_json, is_active FROM employees WHERE id = ?'
     )
     .get(claims.uid) as
     | {
         id: number;
         username: string | null;
         full_name: string;
-        role: 'manager' | 'librarian' | 'assistant';
+        role: string;
         position: string;
+        allowed_modules: string | null;
+        permissions_json: string | null;
         is_active: number;
       }
     | undefined;
@@ -141,20 +235,80 @@ export function requireAuth(req: AuthenticatedRequest, res: Response, next: Next
     return;
   }
 
-  req.user = {
-    id: row.id,
-    username: row.username || 'admin',
-    fullName: row.full_name,
-    role: row.role,
-    position: row.position,
-  };
+  req.user = resolveEmployeeAccess(row);
   next();
 }
 
-export function requireRole(...allowedRoles: Array<'manager' | 'librarian' | 'assistant'>) {
+export function requireAdminOnly(req: AuthenticatedRequest, res: Response, next: NextFunction): void {
+  if (!req.user) {
+    res.status(401).json({ error: 'دسترسی غیرمجاز' });
+    return;
+  }
+  if (!req.user.isAdmin) {
+    res.status(403).json({
+      error: 'شما مجوز انجام این عملیات را ندارید. این عملیات مخصوص مدیر اصلی کتابخانه است.',
+    });
+    return;
+  }
+  next();
+}
+
+export function requireAccess(options: {
+  anyModule?: ModuleId[];
+  permission?: keyof UserPermissions;
+  anyPermission?: Array<keyof UserPermissions>;
+  errorMessage?: string;
+}) {
+  return (req: AuthenticatedRequest, res: Response, next: NextFunction): void => {
+    const user = req.user;
+    if (!user) {
+      res.status(401).json({ error: 'دسترسی غیرمجاز' });
+      return;
+    }
+    if (user.isAdmin) {
+      next();
+      return;
+    }
+
+    if (options.anyModule && options.anyModule.length > 0) {
+      const hasMod = options.anyModule.some((m) => user.allowedModules.includes(m));
+      if (!hasMod) {
+        res.status(403).json({
+          error: options.errorMessage || 'شما اجازه دسترسی به این بخش را ندارید.',
+        });
+        return;
+      }
+    }
+
+    if (options.permission && !user.permissions[options.permission]) {
+      res.status(403).json({
+        error: options.errorMessage || 'شما مجوز انجام این عملیات را ندارید.',
+      });
+      return;
+    }
+
+    if (options.anyPermission && options.anyPermission.length > 0) {
+      const hasPerm = options.anyPermission.some((p) => user.permissions[p]);
+      if (!hasPerm) {
+        res.status(403).json({
+          error: options.errorMessage || 'شما مجوز انجام این عملیات را ندارید.',
+        });
+        return;
+      }
+    }
+
+    next();
+  };
+}
+
+export function requireRole(...allowedRoles: string[]) {
   return (req: AuthenticatedRequest, res: Response, next: NextFunction): void => {
     if (!req.user) {
       res.status(401).json({ error: 'دسترسی غیرمجاز' });
+      return;
+    }
+    if (req.user.isAdmin && allowedRoles.includes('manager')) {
+      next();
       return;
     }
     if (!allowedRoles.includes(req.user.role)) {

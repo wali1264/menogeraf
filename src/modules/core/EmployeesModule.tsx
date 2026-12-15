@@ -1,11 +1,24 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Edit3, KeyRound, Search, Trash2, UserCheck, UserPlus, Users } from 'lucide-react';
-import { ROLE_LABELS } from '../../config/modules.ts';
+import {
+  Check,
+  Edit3,
+  KeyRound,
+  RotateCcw,
+  Search,
+  Shield,
+  Trash2,
+  UserCheck,
+  UserPlus,
+  Users,
+} from 'lucide-react';
+import { MODULE_REGISTRY, PERMISSION_DEFINITIONS } from '../../config/modules.ts';
+import { useAppConfig } from '../../context/AppConfigContext.tsx';
 import { apiFetch } from '../../services/api.ts';
-import type { Employee, SessionUser, UserRole } from '../../types/library.ts';
-import { formatShamsiDate, getLocalIsoDate, toEnDigits } from '../../utils/format.ts';
+import type { Employee, ModuleId, SessionUser, UserPermissions } from '../../types/library.ts';
+import { formatShamsiDate, getLocalIsoDate, toEnDigits, toFaDigits } from '../../utils/format.ts';
 import { ManagerMasterKeyBadge } from '../../components/auth/SecurityModal.tsx';
 import {
+  ConfirmDeleteModal,
   EmptyState,
   MiniStatCard,
   Modal,
@@ -15,7 +28,32 @@ import {
   StatusIndicator,
 } from '../../components/common/UiPrimitives.tsx';
 
-const emptyEmpForm = {
+const DEFAULT_PERMS: UserPermissions = {
+  create: true,
+  edit: true,
+  delete: false,
+  waive_fines: false,
+  manage_staff: false,
+  manage_settings: false,
+};
+
+interface EmpFormState {
+  employee_code: string;
+  full_name: string;
+  position: string;
+  department: string;
+  phone: string;
+  email: string;
+  hire_date: string;
+  role: string;
+  username: string;
+  password: string;
+  is_active: boolean;
+  allowed_modules: ModuleId[];
+  permissions: UserPermissions;
+}
+
+const emptyEmpForm: EmpFormState = {
   employee_code: '',
   full_name: '',
   position: '',
@@ -23,25 +61,46 @@ const emptyEmpForm = {
   phone: '',
   email: '',
   hire_date: '',
-  role: 'librarian' as UserRole,
+  role: 'librarian',
   username: '',
   password: '',
   is_active: true,
+  allowed_modules: ['dashboard', 'books', 'reservations', 'visitors', 'shifts', 'loans', 'members', 'fines', 'reports'],
+  permissions: { ...DEFAULT_PERMS },
 };
 
-export function EmployeesModule({ currentUser }: { currentUser: SessionUser }) {
+export function EmployeesModule({
+  currentUser,
+  onSessionRefresh,
+}: {
+  currentUser: SessionUser;
+  onSessionRefresh?: (user: SessionUser) => void;
+}) {
+  const { roles, getRoleLabel } = useAppConfig();
+
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
+  const [roleFilter, setRoleFilter] = useState('همه');
+  const [statusFilter, setStatusFilter] = useState<'همه' | 'فعال' | 'غیرفعال'>('همه');
   const [error, setError] = useState('');
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<Employee | null>(null);
-  const [form, setForm] = useState(emptyEmpForm);
+  const [form, setForm] = useState<EmpFormState>(emptyEmpForm);
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState('');
 
-  const isManager = currentUser.role === 'manager';
+  const [pendingDelete, setPendingDelete] = useState<Employee | null>(null);
+  const [deleting, setDeleting] = useState(false);
+
+  const canManageStaff = currentUser.isAdmin || currentUser.permissions.manage_staff;
+  const canDelete = currentUser.isAdmin || (canManageStaff && currentUser.permissions.delete);
+
+  const assignableRoles = useMemo(() => {
+    if (currentUser.isAdmin) return roles;
+    return roles.filter((r) => !r.is_admin);
+  }, [roles, currentUser.isAdmin]);
 
   async function loadEmployees() {
     setLoading(true);
@@ -70,19 +129,49 @@ export function EmployeesModule({ currentUser }: { currentUser: SessionUser }) {
 
   const filteredEmployees = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (!q) return employees;
-    return employees.filter(
-      (e) =>
+    return employees.filter((e) => {
+      if (roleFilter !== 'همه' && e.role !== roleFilter) return false;
+      if (statusFilter === 'فعال' && e.is_active !== 1) return false;
+      if (statusFilter === 'غیرفعال' && e.is_active === 1) return false;
+      if (!q) return true;
+      return (
         e.full_name.toLowerCase().includes(q) ||
         e.employee_code.toLowerCase().includes(q) ||
         e.position.toLowerCase().includes(q) ||
-        (e.username || '').toLowerCase().includes(q)
-    );
-  }, [employees, search]);
+        (e.username || '').toLowerCase().includes(q) ||
+        (e.role_label || getRoleLabel(e.role)).toLowerCase().includes(q)
+      );
+    });
+  }, [employees, search, roleFilter, statusFilter, getRoleLabel]);
+
+  function findRoleMeta(slug: string) {
+    return roles.find((r) => r.slug === slug);
+  }
+
+  function applyRoleDefaults(slug: string, current: EmpFormState): EmpFormState {
+    const meta = findRoleMeta(slug);
+    if (!meta) return { ...current, role: slug };
+    return {
+      ...current,
+      role: slug,
+      allowed_modules: meta.is_admin
+        ? MODULE_REGISTRY.map((m) => m.id)
+        : meta.default_modules.length > 0
+          ? [...meta.default_modules]
+          : ['dashboard'],
+      permissions: { ...meta.default_permissions },
+    };
+  }
 
   function openCreate() {
+    const defaultRole = assignableRoles.find((r) => r.slug === 'librarian') || assignableRoles[0] || roles[0];
+    const base: EmpFormState = {
+      ...emptyEmpForm,
+      hire_date: getLocalIsoDate(),
+      role: defaultRole?.slug || 'librarian',
+    };
     setEditing(null);
-    setForm({ ...emptyEmpForm });
+    setForm(defaultRole ? applyRoleDefaults(defaultRole.slug, base) : base);
     setFormError('');
     setModalOpen(true);
   }
@@ -101,9 +190,35 @@ export function EmployeesModule({ currentUser }: { currentUser: SessionUser }) {
       username: emp.username || '',
       password: '',
       is_active: emp.is_active === 1,
+      allowed_modules:
+        emp.allowed_modules && emp.allowed_modules.length > 0 ? [...emp.allowed_modules] : ['dashboard'],
+      permissions: emp.permissions ? { ...emp.permissions } : { ...DEFAULT_PERMS },
     });
     setFormError('');
     setModalOpen(true);
+  }
+
+  function toggleModule(modId: ModuleId) {
+    setForm((prev) => {
+      const exists = prev.allowed_modules.includes(modId);
+      const next = exists
+        ? prev.allowed_modules.filter((m) => m !== modId)
+        : [...prev.allowed_modules, modId];
+      return {
+        ...prev,
+        allowed_modules: next.length > 0 ? next : ['dashboard'],
+      };
+    });
+  }
+
+  function togglePermission(key: keyof UserPermissions) {
+    setForm((prev) => ({
+      ...prev,
+      permissions: {
+        ...prev.permissions,
+        [key]: !prev.permissions[key],
+      },
+    }));
   }
 
   async function handleSave(e: React.FormEvent) {
@@ -117,15 +232,28 @@ export function EmployeesModule({ currentUser }: { currentUser: SessionUser }) {
 
     setSaving(true);
     try {
+      const payload = {
+        ...form,
+        allowed_modules: form.allowed_modules,
+        permissions: form.permissions,
+      };
       if (editing) {
         await apiFetch(`/api/employees/${editing.id}`, {
           method: 'PUT',
-          body: JSON.stringify(form),
+          body: JSON.stringify(payload),
         });
+        if (editing.id === currentUser.id && onSessionRefresh) {
+          try {
+            const meRes = await apiFetch<{ user: SessionUser }>('/api/auth/me');
+            onSessionRefresh(meRes.user);
+          } catch {
+            // ignore non-fatal session refresh error
+          }
+        }
       } else {
         await apiFetch('/api/employees', {
           method: 'POST',
-          body: JSON.stringify(form),
+          body: JSON.stringify(payload),
         });
       }
       setModalOpen(false);
@@ -137,14 +265,24 @@ export function EmployeesModule({ currentUser }: { currentUser: SessionUser }) {
     }
   }
 
-  async function handleDelete(id: number) {
+  async function confirmDelete() {
+    if (!pendingDelete) return;
+    setDeleting(true);
+    setError('');
     try {
-      await apiFetch(`/api/employees/${id}`, { method: 'DELETE' });
+      await apiFetch(`/api/employees/${pendingDelete.id}`, { method: 'DELETE' });
+      setPendingDelete(null);
       await loadEmployees();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'خطا در حذف پرونده کارمند');
+      setPendingDelete(null);
+    } finally {
+      setDeleting(false);
     }
   }
+
+  const selectedRoleMeta = findRoleMeta(form.role);
+  const selectedIsAdmin = Boolean(selectedRoleMeta?.is_admin);
 
   return (
     <div className="space-y-5">
@@ -157,24 +295,51 @@ export function EmployeesModule({ currentUser }: { currentUser: SessionUser }) {
         <MiniStatCard label="دارای حساب کاربری" value={stats.withAccount} icon={KeyRound} tone="indigo" helpId="employees.stat.withAccount" />
       </div>
 
-      {/* Minimal Search + Action Toolbar */}
-      <div className="no-print card-3d p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="relative flex-1">
-          <Search className="w-4 h-4 text-slate-400 absolute right-3.5 top-1/2 -translate-y-1/2" />
-          <input
-            type="text"
-            data-help="employees.search"
-            value={search}
-            onChange={(e) => setSearch(toEnDigits(e.target.value))}
-            placeholder="جست‌وجوی سریع نام، کد پرسنلی یا وظیفه..."
-            className="w-full pr-10 pl-4 py-2.5 text-sm bg-slate-50/80 border border-slate-200/80 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600 transition-all"
-          />
+      {/* Minimal Search + Filter + Action Toolbar */}
+      <div className="no-print card-3d p-3.5 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 flex-1">
+          <div className="relative flex-1">
+            <Search className="w-4 h-4 text-slate-400 absolute right-3.5 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              data-help="employees.search"
+              value={search}
+              onChange={(e) => setSearch(toEnDigits(e.target.value))}
+              placeholder="جست‌وجوی سریع نام، کد پرسنلی، وظیفه یا نقش..."
+              className="w-full pr-10 pl-4 py-2.5 text-sm bg-slate-50/80 border border-slate-200/80 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600 transition-all"
+            />
+          </div>
+
+          <select
+            data-help="employees.filter.role"
+            value={roleFilter}
+            onChange={(e) => setRoleFilter(e.target.value)}
+            className="px-3.5 py-2.5 text-xs font-semibold bg-slate-50/80 border border-slate-200/80 rounded-xl focus:bg-white focus:outline-none focus:border-blue-600"
+          >
+            <option value="همه">همه نقش‌ها</option>
+            {roles.map((r) => (
+              <option key={r.slug} value={r.slug}>
+                {r.label}
+              </option>
+            ))}
+          </select>
+
+          <select
+            data-help="employees.filter.status"
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value as 'همه' | 'فعال' | 'غیرفعال')}
+            className="px-3.5 py-2.5 text-xs font-semibold bg-slate-50/80 border border-slate-200/80 rounded-xl focus:bg-white focus:outline-none focus:border-blue-600"
+          >
+            <option value="همه">همه وضعیت‌ها</option>
+            <option value="فعال">فقط فعال</option>
+            <option value="غیرفعال">فقط غیرفعال</option>
+          </select>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-          {isManager && <ManagerMasterKeyBadge />}
+          {currentUser.isAdmin && <ManagerMasterKeyBadge />}
           <PrintButton label="چاپ لیست" />
-          {isManager && (
+          {canManageStaff && (
             <button
               type="button"
               data-help="employees.btn.create"
@@ -199,9 +364,9 @@ export function EmployeesModule({ currentUser }: { currentUser: SessionUser }) {
       ) : filteredEmployees.length === 0 ? (
         <EmptyState
           title="کارمندی با این مشخصات یافت نشد"
-          description="عبارت جست‌وجو را تغییر دهید یا از دکمه «ثبت کارمند» برای ایجاد پرونده پرسنلی جدید استفاده کنید."
-          actionLabel={isManager ? 'ثبت کارمند' : undefined}
-          onAction={isManager ? openCreate : undefined}
+          description="عبارت جست‌وجو یا فیلترها را تغییر دهید یا از دکمه «ثبت کارمند» برای ایجاد پرونده پرسنلی جدید استفاده کنید."
+          actionLabel={canManageStaff ? 'ثبت کارمند' : undefined}
+          onAction={canManageStaff ? openCreate : undefined}
           actionHelpId="employees.btn.create"
         />
       ) : (
@@ -213,90 +378,104 @@ export function EmployeesModule({ currentUser }: { currentUser: SessionUser }) {
                   <th className="py-3.5 px-5 font-bold">همکار</th>
                   <th className="py-3.5 px-5 font-bold">کد</th>
                   <th className="py-3.5 px-5 font-bold">بخش و تماس</th>
-                  <th className="py-3.5 px-5 font-bold">نقش</th>
+                  <th className="py-3.5 px-5 font-bold">نقش و دسترسی</th>
                   <th className="py-3.5 px-5 font-bold">حساب کاربری</th>
                   <th className="py-3.5 px-5 font-bold">وضعیت</th>
-                  {isManager && <th className="no-print py-3.5 px-5 font-bold text-left">عملیات</th>}
+                  {canManageStaff && <th className="no-print py-3.5 px-5 font-bold text-left">عملیات</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {filteredEmployees.map((emp) => (
-                  <tr key={emp.id} className="hover:bg-blue-50/30 transition-colors">
-                    <td className="py-4 px-5">
-                      <div className="flex items-center gap-3">
-                        <PersonAvatar
-                          name={emp.full_name}
-                          tone={emp.role === 'manager' ? 'blue' : emp.role === 'librarian' ? 'emerald' : 'slate'}
-                        />
-                        <div>
-                          <div className="font-bold text-slate-900">{emp.full_name}</div>
-                          <div className="text-xs text-slate-500 mt-0.5">{emp.position}</div>
-                        </div>
-                      </div>
-                    </td>
-                    <td className="py-4 px-5 font-mono-code text-xs font-bold text-slate-700">
-                      {emp.employee_code}
-                    </td>
-                    <td className="py-4 px-5 text-xs text-slate-600">
-                      <div className="font-semibold text-slate-800">{emp.department}</div>
-                      <div className="font-mono-code text-slate-400 mt-0.5">{emp.phone || emp.email || '—'}</div>
-                    </td>
-                    <td className="py-4 px-5">
-                      <StatusIndicator
-                        label={ROLE_LABELS[emp.role]}
-                        tone={emp.role === 'manager' ? 'info' : 'neutral'}
-                      />
-                    </td>
-                    <td className="py-4 px-5 text-xs">
-                      {emp.username ? (
-                        <div>
-                          <span className="font-mono-code font-bold text-slate-800">{emp.username}</span>
-                          <div className="text-[11px] mt-0.5">
-                            {emp.has_password === 1 ? (
-                              <span className="text-emerald-600 font-semibold">آماده ورود</span>
-                            ) : (
-                              <span className="text-amber-600 font-semibold">نیاز به تعیین رمز</span>
-                            )}
+                {filteredEmployees.map((emp) => {
+                  const rowIsAdmin = Boolean(emp.is_admin || emp.role === 'manager');
+                  const canEditRow = canManageStaff && (!rowIsAdmin || currentUser.isAdmin);
+                  const canDeleteRow =
+                    canDelete && emp.id !== currentUser.id && (!rowIsAdmin || currentUser.isAdmin);
+
+                  return (
+                    <tr key={emp.id} className="hover:bg-blue-50/30 transition-colors">
+                      <td className="py-4 px-5">
+                        <div className="flex items-center gap-3">
+                          <PersonAvatar
+                            name={emp.full_name}
+                            tone={rowIsAdmin ? 'blue' : emp.role === 'librarian' ? 'emerald' : 'slate'}
+                          />
+                          <div>
+                            <div className="font-bold text-slate-900">{emp.full_name}</div>
+                            <div className="text-xs text-slate-500 mt-0.5">{emp.position}</div>
                           </div>
                         </div>
-                      ) : (
-                        <span className="text-slate-400">بدون حساب</span>
-                      )}
-                    </td>
-                    <td className="py-4 px-5">
-                      <StatusIndicator
-                        label={emp.is_active === 1 ? 'فعال' : 'غیرفعال'}
-                        tone={emp.is_active === 1 ? 'success' : 'danger'}
-                      />
-                    </td>
-                    {isManager && (
-                      <td className="no-print py-4 px-5">
-                        <div className="flex items-center justify-end gap-1.5">
-                          <button
-                            type="button"
-                            data-help="employees.action.edit"
-                            onClick={() => openEdit(emp)}
-                            title="ویرایش"
-                            className="p-2 text-slate-500 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors cursor-pointer"
-                          >
-                            <Edit3 className="w-4 h-4" />
-                          </button>
-                          {emp.id !== currentUser.id && (
-                            <button
-                              type="button"
-                              data-help="employees.action.delete"
-                              onClick={() => handleDelete(emp.id)}
-                              title="حذف"
-                              className="p-2 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer"
-                            >
-                              <Trash2 className="w-4 h-4" />
-                            </button>
-                          )}
+                      </td>
+                      <td className="py-4 px-5 font-mono-code text-xs font-bold text-slate-700">
+                        {emp.employee_code}
+                      </td>
+                      <td className="py-4 px-5 text-xs text-slate-600">
+                        <div className="font-semibold text-slate-800">{emp.department}</div>
+                        <div className="font-mono-code text-slate-400 mt-0.5">{emp.phone || emp.email || '—'}</div>
+                      </td>
+                      <td className="py-4 px-5">
+                        <StatusIndicator
+                          label={emp.role_label || getRoleLabel(emp.role)}
+                          tone={rowIsAdmin ? 'info' : 'neutral'}
+                        />
+                        <div className="text-[11px] text-slate-400 mt-1 tabular-nums">
+                          {rowIsAdmin
+                            ? 'دسترسی کامل مدیریت'
+                            : `${toFaDigits(emp.allowed_modules?.length || 0)} بخش مجاز`}
                         </div>
                       </td>
-                    )}
-                  </tr>
-                ))}
+                      <td className="py-4 px-5 text-xs">
+                        {emp.username ? (
+                          <div>
+                            <span className="font-mono-code font-bold text-slate-800">{emp.username}</span>
+                            <div className="text-[11px] mt-0.5">
+                              {emp.has_password === 1 ? (
+                                <span className="text-emerald-600 font-semibold">آماده ورود</span>
+                              ) : (
+                                <span className="text-amber-600 font-semibold">نیاز به تعیین رمز</span>
+                              )}
+                            </div>
+                          </div>
+                        ) : (
+                          <span className="text-slate-400">بدون حساب</span>
+                        )}
+                      </td>
+                      <td className="py-4 px-5">
+                        <StatusIndicator
+                          label={emp.is_active === 1 ? 'فعال' : 'غیرفعال'}
+                          tone={emp.is_active === 1 ? 'success' : 'danger'}
+                        />
+                      </td>
+                      {canManageStaff && (
+                        <td className="no-print py-4 px-5">
+                          <div className="flex items-center justify-end gap-1.5">
+                            {canEditRow && (
+                              <button
+                                type="button"
+                                data-help="employees.action.edit"
+                                onClick={() => openEdit(emp)}
+                                title="ویرایش"
+                                className="p-2 text-slate-500 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors cursor-pointer"
+                              >
+                                <Edit3 className="w-4 h-4" />
+                              </button>
+                            )}
+                            {canDeleteRow && (
+                              <button
+                                type="button"
+                                data-help="employees.action.delete"
+                                onClick={() => setPendingDelete(emp)}
+                                title="حذف"
+                                className="p-2 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      )}
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -307,6 +486,7 @@ export function EmployeesModule({ currentUser }: { currentUser: SessionUser }) {
         open={modalOpen}
         title={editing ? `ویرایش پرونده: ${editing.full_name}` : 'ثبت کارمند جدید'}
         onClose={() => setModalOpen(false)}
+        maxWidth="max-w-3xl"
         helpId="modal.employeeForm"
       >
         <form onSubmit={handleSave} className="space-y-4">
@@ -409,16 +589,38 @@ export function EmployeesModule({ currentUser }: { currentUser: SessionUser }) {
             </div>
 
             <div data-help="employees.form.role">
-              <label className="block text-xs font-bold text-slate-700 mb-1.5">سطح دسترسی</label>
-              <select
-                value={form.role}
-                onChange={(e) => setForm({ ...form, role: e.target.value as UserRole })}
-                className="w-full px-3.5 py-2.5 text-sm border border-slate-200 rounded-xl focus:outline-none focus:border-blue-600"
-              >
-                <option value="librarian">کتابدار مسئول</option>
-                <option value="assistant">همکار اجرایی</option>
-                <option value="manager">مدیر کتابخانه</option>
-              </select>
+              <label className="block text-xs font-bold text-slate-700 mb-1.5">نقش کاربری</label>
+              <div className="flex items-center gap-2">
+                <select
+                  value={form.role}
+                  onChange={(e) => {
+                    const nextSlug = e.target.value;
+                    setForm((prev) => (editing ? { ...prev, role: nextSlug } : applyRoleDefaults(nextSlug, prev)));
+                  }}
+                  className="flex-1 px-3.5 py-2.5 text-sm border border-slate-200 rounded-xl focus:outline-none focus:border-blue-600"
+                >
+                  {assignableRoles.map((r) => (
+                    <option key={r.slug} value={r.slug}>
+                      {r.label}
+                    </option>
+                  ))}
+                  {!assignableRoles.some((r) => r.slug === form.role) && (
+                    <option value={form.role}>{getRoleLabel(form.role)}</option>
+                  )}
+                </select>
+                {editing && !selectedIsAdmin && (
+                  <button
+                    type="button"
+                    data-help="employees.form.resetRoleDefaults"
+                    onClick={() => setForm((prev) => applyRoleDefaults(prev.role, prev))}
+                    title="اعمال الگوی پیش‌فرض این نقش"
+                    className="inline-flex items-center gap-1 px-2.5 py-2.5 text-[11px] font-bold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl cursor-pointer whitespace-nowrap"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    <span>الگوی نقش</span>
+                  </button>
+                )}
+              </div>
             </div>
 
             <div data-help="employees.form.username">
@@ -468,6 +670,108 @@ export function EmployeesModule({ currentUser }: { currentUser: SessionUser }) {
             )}
           </div>
 
+          {/* Granular Access Matrix */}
+          <div className="pt-3 border-t border-slate-100 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-xs font-extrabold text-slate-800">
+                <Shield className="w-4 h-4 text-blue-600" />
+                <span>تنظیم دقیق دسترسی بخش‌ها و عملیات کارمند</span>
+              </div>
+              {!selectedIsAdmin && (
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    data-help="employees.form.selectAllModules"
+                    onClick={() =>
+                      setForm((prev) => ({ ...prev, allowed_modules: MODULE_REGISTRY.map((m) => m.id) }))
+                    }
+                    className="px-2.5 py-1 text-[11px] font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 rounded-lg cursor-pointer"
+                  >
+                    همه بخش‌ها
+                  </button>
+                  <button
+                    type="button"
+                    data-help="employees.form.dashboardOnlyModules"
+                    onClick={() => setForm((prev) => ({ ...prev, allowed_modules: ['dashboard'] }))}
+                    className="px-2.5 py-1 text-[11px] font-semibold text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-lg cursor-pointer"
+                  >
+                    فقط پیشخوان
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {selectedIsAdmin ? (
+              <div className="p-3.5 text-xs text-blue-900 bg-blue-50/80 border border-blue-200/80 rounded-xl">
+                نقش انتخاب‌شده از نوع <strong>مدیر اصلی کتابخانه</strong> است و به طور خودکار به تمام بخش‌ها و تمام مجوزهای عملیاتی سیستم دسترسی کامل دارد.
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                {/* Module Visibility Checkboxes */}
+                <div
+                  data-help="employees.form.allowedModules"
+                  className="bg-slate-50/80 border border-slate-200/80 rounded-xl p-3.5 space-y-2.5"
+                >
+                  <div className="text-xs font-bold text-slate-800">بخش‌های قابل مشاهده در منو</div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {MODULE_REGISTRY.map((mod) => {
+                      const checked = form.allowed_modules.includes(mod.id);
+                      return (
+                        <button
+                          key={mod.id}
+                          type="button"
+                          onClick={() => toggleModule(mod.id)}
+                          className={`flex items-center justify-between gap-2 px-3 py-2 text-xs font-semibold rounded-lg border text-right transition-colors cursor-pointer ${
+                            checked
+                              ? 'bg-blue-600 text-white border-blue-600'
+                              : 'bg-white text-slate-600 border-slate-200 hover:border-slate-300'
+                          }`}
+                        >
+                          <span className="truncate">{mod.shortTitle}</span>
+                          {checked && <Check className="w-3.5 h-3.5 shrink-0" />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Operational Permissions Checkboxes */}
+                <div
+                  data-help="employees.form.permissions"
+                  className="bg-slate-50/80 border border-slate-200/80 rounded-xl p-3.5 space-y-2.5"
+                >
+                  <div className="text-xs font-bold text-slate-800">مجوزهای عملیاتی حساس</div>
+                  <div className="space-y-2">
+                    {PERMISSION_DEFINITIONS.filter((p) => !p.adminOnlyAssign || currentUser.isAdmin).map((perm) => {
+                      const checked = Boolean(form.permissions[perm.key]);
+                      return (
+                        <label
+                          key={perm.key}
+                          className={`flex items-start gap-2.5 p-2.5 rounded-lg border cursor-pointer transition-colors ${
+                            checked
+                              ? 'bg-emerald-50/80 border-emerald-200 text-slate-900'
+                              : 'bg-white border-slate-200 text-slate-600'
+                          }`}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() => togglePermission(perm.key)}
+                            className="mt-0.5 rounded border-slate-300 text-blue-600"
+                          />
+                          <div className="min-w-0">
+                            <div className="text-xs font-bold">{perm.label}</div>
+                            <div className="text-[11px] text-slate-500 mt-0.5 leading-4">{perm.description}</div>
+                          </div>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+
           <div className="flex items-center justify-end gap-2.5 pt-4 border-t border-slate-100">
             <button
               type="button"
@@ -488,6 +792,15 @@ export function EmployeesModule({ currentUser }: { currentUser: SessionUser }) {
           </div>
         </form>
       </Modal>
+
+      <ConfirmDeleteModal
+        open={Boolean(pendingDelete)}
+        title="حذف پرونده کارمند"
+        message={`آیا از حذف کامل پرونده «${pendingDelete?.full_name || ''}» با کد پرسنلی ${pendingDelete?.employee_code || ''} مطمئن هستید؟ در صورت وجود سابقه شیفت، سیستم برای حفظ سوابق اجازه حذف نمی‌دهد و باید حساب را غیرفعال کنید.`}
+        deleting={deleting}
+        onCancel={() => setPendingDelete(null)}
+        onConfirm={confirmDelete}
+      />
     </div>
   );
 }

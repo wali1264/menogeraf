@@ -7,17 +7,19 @@ import {
   BookmarkCheck,
   CheckCircle2,
   Clock,
+  Edit3,
   Layers,
   PlusCircle,
   Printer,
   RefreshCw,
   RotateCcw,
   Search,
+  Trash2,
   UserPlus,
 } from 'lucide-react';
-import { FACULTIES } from '../../config/modules.ts';
+import { useAppConfig } from '../../context/AppConfigContext.tsx';
 import { apiFetch } from '../../services/api.ts';
-import type { Book, Loan, LoanPolicy, LoanPrefill, Member, ReturnPreview } from '../../types/library.ts';
+import type { Book, Loan, LoanPolicy, LoanPrefill, Member, ReturnPreview, SessionUser } from '../../types/library.ts';
 import {
   addLocalDaysIso,
   formatFaNumber,
@@ -28,6 +30,7 @@ import {
   toFaDigits,
 } from '../../utils/format.ts';
 import {
+  ConfirmDeleteModal,
   EmptyState,
   MiniStatCard,
   Modal,
@@ -45,19 +48,27 @@ interface ScanResult {
 }
 
 export function LoansModule({
+  currentUser,
   prefill,
   onClearPrefill,
 }: {
+  currentUser: SessionUser;
   prefill?: LoanPrefill | null;
   onClearPrefill?: () => void;
 }) {
+  const { activeFacultyNames, settings } = useAppConfig();
+  const canCreate = currentUser.isAdmin || currentUser.permissions.create;
+  const canEdit = currentUser.isAdmin || currentUser.permissions.edit;
+  const canDelete = currentUser.isAdmin || currentUser.permissions.delete;
+
   const [loans, setLoans] = useState<Loan[]>([]);
   const [books, setBooks] = useState<Book[]>([]);
   const [members, setMembers] = useState<Member[]>([]);
   const [policy, setPolicy] = useState<LoanPolicy>({
-    library_name: 'کتابخانه مرکزی پوهنتون غرجستان',
-    max_loan_days: 14,
-    daily_fine_afn: 20,
+    library_name: settings.library_name || 'کتابخانه مرکزی پوهنتون غرجستان',
+    max_loan_days: Number(settings.max_loan_days) || 14,
+    daily_fine_afn: Number(settings.daily_fine_afn) || 20,
+    default_renew_days: Number(settings.default_renew_days) || 7,
   });
 
   const [loading, setLoading] = useState(true);
@@ -87,6 +98,16 @@ export function LoansModule({
   });
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState('');
+
+  // Edit Loan Modal
+  const [editingLoan, setEditingLoan] = useState<Loan | null>(null);
+  const [editForm, setEditForm] = useState({ due_date: '', notes: '' });
+  const [editError, setEditError] = useState('');
+  const [editingSaving, setEditingSaving] = useState(false);
+
+  // Delete confirmation
+  const [pendingDelete, setPendingDelete] = useState<Loan | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   // Return Preview Modal
   const [returnPreview, setReturnPreview] = useState<ReturnPreview | null>(null);
@@ -238,7 +259,19 @@ export function LoansModule({
     });
   }, [loans, search, statusFilter, facultyFilter]);
 
+  const defaultRenewDays = policy.default_renew_days ?? (Number(settings.default_renew_days) || 7);
+
+  const filterFaculties = useMemo(() => {
+    const set = new Set(activeFacultyNames);
+    loans.forEach((l) => {
+      if (l.member_faculty) set.add(l.member_faculty);
+      if (l.book_faculty) set.add(l.book_faculty);
+    });
+    return Array.from(set);
+  }, [activeFacultyNames, loans]);
+
   function openNewLoan(bookOverride?: Book) {
+    if (!canCreate) return;
     setReservationContext(null);
     setMemberSearch('');
     setForm({
@@ -270,9 +303,9 @@ export function LoansModule({
         res.book.available_copies - (res.book.ready_reservations_count ?? 0)
       );
 
-      if (res.activeLoans.length === 1 && res.book.available_copies === 0) {
+      if (res.activeLoans.length === 1 && res.book.available_copies === 0 && (canCreate || canEdit)) {
         await openReturnPreview(res.activeLoans[0]);
-      } else if (res.activeLoans.length === 0 && freeUnreservedCopies > 0) {
+      } else if (res.activeLoans.length === 0 && freeUnreservedCopies > 0 && canCreate) {
         openNewLoan(res.book);
       } else {
         setScanResult(res);
@@ -298,7 +331,7 @@ export function LoansModule({
           faculty: reservationContext.faculty,
           semester_or_rank: 'ثبت از صف رزرو',
           phone: reservationContext.phone,
-          max_loans: 3,
+          max_loans: Number(settings.default_max_loans_student) || 3,
         }),
       });
       await loadData();
@@ -319,8 +352,8 @@ export function LoansModule({
     }
     if (form.loan_days !== '') {
       const parsedDays = Number(form.loan_days);
-      if (!Number.isInteger(parsedDays) || parsedDays < 1 || parsedDays > 60) {
-        setFormError('مدت امانت باید عددی بین ۱ تا ۶۰ روز باشد.');
+      if (!Number.isInteger(parsedDays) || parsedDays < 1 || parsedDays > 180) {
+        setFormError('مدت امانت باید عددی بین ۱ تا ۱۸۰ روز باشد.');
         return;
       }
     }
@@ -411,13 +444,73 @@ export function LoansModule({
     try {
       const res = await apiFetch<{ newDueDate: string }>(`/api/extended/loans/${loan.id}/renew`, {
         method: 'POST',
-        body: JSON.stringify({ days: 7 }),
+        body: JSON.stringify({ days: defaultRenewDays }),
       });
       setLastReceiptCandidate(null);
-      setNotice(`مهلت امانت «${loan.book_title}» به مدت ۷ روز تا تاریخ ${formatShamsiDate(res.newDueDate)} تمدید شد.`);
+      setNotice(
+        `مهلت امانت «${loan.book_title}» به مدت ${toFaDigits(defaultRenewDays)} روز تا تاریخ ${formatShamsiDate(res.newDueDate)} تمدید شد.`
+      );
       await loadData();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'امکان تمدید وجود ندارد.');
+    }
+  }
+
+  function openEditLoanModal(loan: Loan) {
+    setEditingLoan(loan);
+    setEditForm({
+      due_date: loan.due_date || '',
+      notes: loan.notes || '',
+    });
+    setEditError('');
+  }
+
+  async function handleUpdateLoan(e: React.FormEvent) {
+    e.preventDefault();
+    if (!editingLoan) return;
+    if (!editForm.due_date) {
+      setEditError('لطفاً تاریخ سررسید جدید را انتخاب کنید.');
+      return;
+    }
+    setEditingSaving(true);
+    setEditError('');
+    try {
+      const res = await apiFetch<{ loan: Loan }>(`/api/extended/loans/${editingLoan.id}`, {
+        method: 'PUT',
+        body: JSON.stringify({
+          due_date: editForm.due_date,
+          notes: editForm.notes,
+        }),
+      });
+      setEditingLoan(null);
+      setLastReceiptCandidate(res.loan);
+      setNotice(`اطلاعات امانت «${res.loan.book_title}» برای ${res.loan.member_name} با موفقیت اصلاح شد.`);
+      await loadData();
+    } catch (err) {
+      setEditError(err instanceof Error ? err.message : 'خطا در ویرایش امانت');
+    } finally {
+      setEditingSaving(false);
+    }
+  }
+
+  async function confirmDeleteLoan() {
+    if (!pendingDelete) return;
+    setDeleting(true);
+    setError('');
+    setNotice('');
+    try {
+      await apiFetch(`/api/extended/loans/${pendingDelete.id}`, { method: 'DELETE' });
+      if (lastReceiptCandidate?.id === pendingDelete.id) setLastReceiptCandidate(null);
+      setNotice(
+        `سابقه امانت «${pendingDelete.book_title}» حذف شد${pendingDelete.status !== 'برگشت‌داده‌شده' ? ' و نسخه کتاب به مخزن بازگشت' : ''}.`
+      );
+      setPendingDelete(null);
+      await loadData();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'خطا در حذف سابقه امانت');
+      setPendingDelete(null);
+    } finally {
+      setDeleting(false);
     }
   }
 
@@ -648,7 +741,7 @@ export function LoansModule({
                   )}
                 </div>
                 <div className="flex items-center gap-2">
-                  {freeUnreserved > 0 && (
+                  {freeUnreserved > 0 && canCreate && (
                     <button
                       type="button"
                       onClick={() => openNewLoan(scanResult.book)}
@@ -689,15 +782,17 @@ export function LoansModule({
                           <span className="font-mono-code">{al.member_code}</span> · سررسید {formatShamsiDate(al.due_date)}
                         </div>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => openReturnPreview(al)}
-                        data-help="loans.scan.returnBtn"
-                        className="inline-flex items-center gap-1 px-3 py-1.5 font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg hover:bg-emerald-100 cursor-pointer shrink-0"
-                      >
-                        <RotateCcw className="w-3.5 h-3.5" />
-                        <span>بازگشت</span>
-                      </button>
+                      {(canCreate || canEdit) && (
+                        <button
+                          type="button"
+                          onClick={() => openReturnPreview(al)}
+                          data-help="loans.scan.returnBtn"
+                          className="inline-flex items-center gap-1 px-3 py-1.5 font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg hover:bg-emerald-100 cursor-pointer shrink-0"
+                        >
+                          <RotateCcw className="w-3.5 h-3.5" />
+                          <span>بازگشت</span>
+                        </button>
+                      )}
                     </div>
                   ))}
                 </div>
@@ -733,7 +828,7 @@ export function LoansModule({
             className="px-3.5 py-2.5 text-sm font-medium bg-white border border-slate-200 rounded-xl focus:outline-none focus:border-blue-600"
           >
             <option value="همه">همه پوهنځی‌ها</option>
-            {FACULTIES.map((f) => (
+            {filterFaculties.map((f) => (
               <option key={f} value={f}>
                 {f}
               </option>
@@ -757,15 +852,17 @@ export function LoansModule({
             </button>
           )}
           <PrintButton label="چاپ گردش امانت" />
-          <button
-            type="button"
-            onClick={() => openNewLoan()}
-            data-help="loans.btn.create"
-            className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-bold rounded-xl btn-3d-primary cursor-pointer whitespace-nowrap"
-          >
-            <PlusCircle className="w-4 h-4" />
-            <span>ثبت امانت جدید</span>
-          </button>
+          {canCreate && (
+            <button
+              type="button"
+              onClick={() => openNewLoan()}
+              data-help="loans.btn.create"
+              className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-bold rounded-xl btn-3d-primary cursor-pointer whitespace-nowrap"
+            >
+              <PlusCircle className="w-4 h-4" />
+              <span>ثبت امانت جدید</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -801,8 +898,8 @@ export function LoansModule({
         <EmptyState
           title="سابقه امانتی با این مشخصات یافت نشد"
           description="از دکمه «ثبت امانت جدید» یا کادر «اسکن سریع» کتاب را به اعضای فعال تحویل دهید."
-          actionLabel="ثبت امانت جدید"
-          onAction={() => openNewLoan()}
+          actionLabel={canCreate ? 'ثبت امانت جدید' : undefined}
+          onAction={canCreate ? () => openNewLoan() : undefined}
           actionHelpId="loans.btn.create"
         />
       ) : (
@@ -875,7 +972,7 @@ export function LoansModule({
                       </td>
                       <td className="no-print py-4 px-5">
                         <div className="flex items-center justify-end gap-1.5">
-                          {l.status !== 'برگشت‌داده‌شده' && (
+                          {l.status !== 'برگشت‌داده‌شده' && (canCreate || canEdit) && (
                             <>
                               <button
                                 type="button"
@@ -897,14 +994,25 @@ export function LoansModule({
                                     ? 'امانت تاخیردار قابل تمدید نیست؛ ابتدا کتاب را برگشت داده و جریمه را تسویه کنید'
                                     : hasQueue
                                     ? 'امکان تمدید نیست؛ متقاضی دیگری در صف رزرو منتظر این کتاب است'
-                                    : 'تمدید مهلت به مدت ۷ روز'
+                                    : `تمدید مهلت به مدت ${toFaDigits(defaultRenewDays)} روز`
                                 }
-                                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-slate-700 bg-slate-100 rounded-lg hover:bg-slate-200 disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer"
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-slate-700 bg-slate-100 rounded-lg hover:bg-slate-200 disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer whitespace-nowrap"
                               >
                                 <RefreshCw className="w-3.5 h-3.5" />
-                                <span>تمدید ۷ روز</span>
+                                <span>تمدید {toFaDigits(defaultRenewDays)} روز</span>
                               </button>
                             </>
+                          )}
+                          {canEdit && (
+                            <button
+                              type="button"
+                              onClick={() => openEditLoanModal(l)}
+                              data-help="loans.action.edit"
+                              title="ویرایش تاریخ سررسید و یادداشت"
+                              className="p-2 text-slate-500 hover:text-blue-600 hover:bg-blue-50 rounded-lg cursor-pointer"
+                            >
+                              <Edit3 className="w-4 h-4" />
+                            </button>
                           )}
                           <button
                             type="button"
@@ -915,6 +1023,22 @@ export function LoansModule({
                           >
                             <Printer className="w-4 h-4" />
                           </button>
+                          {canDelete && (
+                            <button
+                              type="button"
+                              disabled={l.recorded_fine_status === 'تسویه‌شده'}
+                              onClick={() => setPendingDelete(l)}
+                              data-help="loans.action.delete"
+                              title={
+                                l.recorded_fine_status === 'تسویه‌شده'
+                                  ? 'به دلیل وجود جریمه پرداخت‌شده، این سابقه قابل حذف نیست'
+                                  : 'حذف سابقه امانت'
+                              }
+                              className="p-2 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -1367,6 +1491,98 @@ export function LoansModule({
           </div>
         )}
       </Modal>
+
+      {/* Edit Loan Modal */}
+      <Modal
+        open={Boolean(editingLoan)}
+        title={editingLoan ? `ویرایش امانت: ${editingLoan.book_title}` : 'ویرایش امانت'}
+        helpId="modal.loanEdit"
+        onClose={() => setEditingLoan(null)}
+        maxWidth="max-w-lg"
+      >
+        {editingLoan && (
+          <form onSubmit={handleUpdateLoan} className="space-y-4">
+            <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80 text-xs space-y-1">
+              <div className="font-bold text-slate-900">
+                {editingLoan.member_name} ({editingLoan.member_code})
+              </div>
+              <div className="text-slate-600 tabular-nums">
+                تاریخ ثبت امانت: {formatShamsiDate(editingLoan.loan_date, true)} · وضعیت فعلی: {editingLoan.status}
+              </div>
+            </div>
+
+            {editError && (
+              <div className="p-3 text-xs font-medium text-rose-800 bg-rose-50 border border-rose-200 rounded-xl">
+                {editError}
+              </div>
+            )}
+
+            <div data-help="loans.edit.dueDate">
+              <label className="block text-xs font-bold text-slate-700 mb-1.5">تاریخ سررسید بازگشت *</label>
+              <input
+                type="date"
+                required
+                dir="ltr"
+                value={editForm.due_date}
+                onChange={(e) => setEditForm({ ...editForm, due_date: toEnDigits(e.target.value) })}
+                className="w-full px-3.5 py-2.5 text-sm font-mono-code border border-slate-200 rounded-xl focus:outline-none focus:border-blue-600"
+              />
+              {editForm.due_date && (
+                <div className="text-[11px] font-semibold text-blue-600 mt-1 tabular-nums">
+                  معادل شمسی: {formatShamsiDate(editForm.due_date, true)}
+                </div>
+              )}
+            </div>
+
+            <div data-help="loans.edit.notes">
+              <label className="block text-xs font-bold text-slate-700 mb-1.5">یادداشت و توضیحات</label>
+              <textarea
+                rows={3}
+                value={editForm.notes}
+                onChange={(e) => setEditForm({ ...editForm, notes: toEnDigits(e.target.value) })}
+                placeholder="توضیحات تکمیلی درباره این امانت..."
+                className="w-full px-3.5 py-2.5 text-sm border border-slate-200 rounded-xl focus:outline-none focus:border-blue-600"
+              />
+            </div>
+
+            <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => setEditingLoan(null)}
+                data-help="loans.edit.cancel"
+                className="px-4 py-2.5 text-xs font-semibold text-slate-700 bg-slate-100 rounded-xl cursor-pointer"
+              >
+                انصراف
+              </button>
+              <button
+                type="submit"
+                disabled={editingSaving}
+                data-help="loans.edit.submit"
+                className="px-5 py-2.5 text-xs font-bold rounded-xl btn-3d-primary disabled:opacity-60 cursor-pointer"
+              >
+                {editingSaving ? 'در حال ذخیره...' : 'ذخیره تغییرات'}
+              </button>
+            </div>
+          </form>
+        )}
+      </Modal>
+
+      <ConfirmDeleteModal
+        open={Boolean(pendingDelete)}
+        title="تایید حذف سابقه امانت"
+        message={
+          pendingDelete
+            ? `آیا از حذف سابقه امانت کتاب «${pendingDelete.book_title}» برای «${pendingDelete.member_name}» اطمینان دارید؟ ${
+                pendingDelete.status !== 'برگشت‌داده‌شده'
+                  ? 'با حذف این امانت فعال، موجودی کتاب به‌طور خودکار به مخزن بازگردانده می‌شود.'
+                  : 'این عملیات غیرقابل بازگشت است.'
+              }`
+            : ''
+        }
+        deleting={deleting}
+        onCancel={() => setPendingDelete(null)}
+        onConfirm={confirmDeleteLoan}
+      />
     </div>
   );
 }

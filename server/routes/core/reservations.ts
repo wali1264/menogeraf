@@ -1,10 +1,12 @@
 import { Router } from 'express';
 import { db } from '../../db/connection.ts';
-import { recordAudit, requireAuth, requireRole, type AuthenticatedRequest } from '../../security/auth.ts';
+import { recordAudit, requireAccess, requireAuth, type AuthenticatedRequest } from '../../security/auth.ts';
 import {
   cleanString,
   getLocalDateTime,
   getLocalIsoDate,
+  isValidIsoDate,
+  isValidTimeHHMM,
   parseEnum,
   parsePositiveInt,
   requireNonEmptyString,
@@ -127,7 +129,11 @@ export function syncReservations(targetBookId?: number): void {
   }
 }
 
-reservationsRouter.get('/', requireAuth, (req, res) => {
+reservationsRouter.get(
+  '/',
+  requireAuth,
+  requireAccess({ anyModule: ['reservations', 'books', 'loans', 'members', 'dashboard', 'reports'] }),
+  (req, res) => {
   syncReservations();
 
   const q = cleanString(req.query.q, 100);
@@ -167,7 +173,11 @@ reservationsRouter.get('/', requireAuth, (req, res) => {
   res.json({ reservations: rows });
 });
 
-reservationsRouter.post('/', requireAuth, (req: AuthenticatedRequest, res) => {
+reservationsRouter.post(
+  '/',
+  requireAuth,
+  requireAccess({ anyModule: ['reservations', 'books'], permission: 'create' }),
+  (req: AuthenticatedRequest, res) => {
   try {
     const bookId = parsePositiveInt(req.body?.book_id, 'کتاب', 1);
     const book = db
@@ -268,7 +278,116 @@ reservationsRouter.post('/', requireAuth, (req: AuthenticatedRequest, res) => {
   }
 });
 
-reservationsRouter.patch('/:id/status', requireAuth, (req: AuthenticatedRequest, res) => {
+reservationsRouter.put(
+  '/:id',
+  requireAuth,
+  requireAccess({ anyModule: ['reservations'], permission: 'edit' }),
+  (req: AuthenticatedRequest, res) => {
+    try {
+      const id = parsePositiveInt(req.params.id, 'شناسه رزرو', 1);
+      const existing = db
+        .prepare(
+          `SELECT r.*, b.title AS book_title
+           FROM reservations r JOIN books b ON b.id = r.book_id WHERE r.id = ?`
+        )
+        .get(id) as
+        | {
+            id: number;
+            book_id: number;
+            requester_name: string;
+            requester_code: string;
+            status: string;
+            expires_at: string;
+            book_title: string;
+          }
+        | undefined;
+
+      if (!existing) {
+        res.status(404).json({ error: 'درخواست رزرو یافت نشد.' });
+        return;
+      }
+
+      const requesterName = requireNonEmptyString(req.body?.requester_name, 'نام درخواست‌کننده', 120);
+      const requesterCode = requireNonEmptyString(req.body?.requester_code, 'شماره آی‌دی / کارت محصلی', 50).toUpperCase();
+      const faculty = requireNonEmptyString(req.body?.faculty, 'پوهنځی', 100);
+      const phone = cleanString(req.body?.phone, 30);
+      const notes = cleanString(req.body?.notes, 400);
+
+      if (['در صف انتظار', 'آماده تحویل'].includes(existing.status)) {
+        const dupActive = db
+          .prepare(
+            `SELECT id FROM reservations
+             WHERE book_id = ? AND requester_code = ? AND id != ? AND status IN ('در صف انتظار', 'آماده تحویل')`
+          )
+          .get(existing.book_id, requesterCode, id);
+        if (dupActive) {
+          throw new ValidationError('این متقاضی هم‌اکنون یک رزرو فعال دیگر برای همین کتاب دارد.');
+        }
+      }
+
+      let nextExpiresAt = existing.expires_at;
+      if (req.body?.expires_at !== undefined) {
+        const rawExp = cleanString(req.body.expires_at, 30);
+        if (!rawExp) {
+          nextExpiresAt = existing.status === 'آماده تحویل' ? computeHoldExpiryDateTime() : '';
+        } else if (isValidIsoDate(rawExp)) {
+          if (existing.expires_at && existing.expires_at.slice(0, 10) === rawExp && existing.expires_at.length > 10) {
+            nextExpiresAt = existing.expires_at;
+          } else {
+            nextExpiresAt = `${rawExp} 23:59:59`;
+          }
+        } else {
+          const match = rawExp.match(/^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2})(?::(\d{2}))?$/);
+          if (!match || !isValidIsoDate(match[1]) || !isValidTimeHHMM(match[2])) {
+            throw new ValidationError('فرمت مهلت نگهداری رزرو معتبر نیست (YYYY-MM-DD یا YYYY-MM-DD HH:MM).');
+          }
+          nextExpiresAt = `${match[1]} ${match[2]}:${match[3] || '00'}`;
+        }
+      }
+
+      const matchedMember = db
+        .prepare('SELECT id FROM members WHERE UPPER(member_code) = ?')
+        .get(requesterCode) as { id: number } | undefined;
+
+      db.prepare(
+        `UPDATE reservations
+         SET requester_name = ?, requester_code = ?, member_id = ?, faculty = ?, phone = ?, expires_at = ?, notes = ?
+         WHERE id = ?`
+      ).run(requesterName, requesterCode, matchedMember?.id ?? null, faculty, phone, nextExpiresAt, notes, id);
+
+      syncReservations(existing.book_id);
+
+      const updated = db
+        .prepare(
+          `SELECT r.*, b.title AS book_title, b.barcode AS book_barcode, b.author AS book_author,
+                  b.available_copies, b.shelf_location
+           FROM reservations r JOIN books b ON b.id = r.book_id WHERE r.id = ?`
+        )
+        .get(id);
+
+      recordAudit(
+        req.user,
+        'ویرایش رزرو کتاب',
+        'reservation',
+        id,
+        `ویرایش مشخصات رزرو «${existing.book_title}» برای ${requesterName}`
+      );
+      res.json({ reservation: updated });
+    } catch (err) {
+      if (err instanceof ValidationError) {
+        res.status(err.status).json({ error: err.message });
+        return;
+      }
+      res.status(500).json({ error: 'خطا در ویرایش درخواست رزرو' });
+    }
+  }
+);
+
+reservationsRouter.patch(
+  '/:id/status',
+  requireAuth,
+  requireAccess({ anyModule: ['reservations'], anyPermission: ['create', 'edit'] }),
+  (req: AuthenticatedRequest, res) => {
   try {
     const id = parsePositiveInt(req.params.id, 'شناسه رزرو', 1);
     const status = parseEnum(req.body?.status, RESERVATION_STATUSES, 'وضعیت رزرو');
@@ -353,7 +472,11 @@ reservationsRouter.patch('/:id/status', requireAuth, (req: AuthenticatedRequest,
   }
 });
 
-reservationsRouter.delete('/:id', requireAuth, requireRole('manager'), (req: AuthenticatedRequest, res) => {
+reservationsRouter.delete(
+  '/:id',
+  requireAuth,
+  requireAccess({ anyModule: ['reservations'], permission: 'delete' }),
+  (req: AuthenticatedRequest, res) => {
   try {
     const id = parsePositiveInt(req.params.id, 'شناسه رزرو', 1);
     const existing = db.prepare('SELECT id, book_id FROM reservations WHERE id = ?').get(id) as
