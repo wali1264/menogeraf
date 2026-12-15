@@ -21,6 +21,8 @@ import {
 import { motion, AnimatePresence } from 'motion/react';
 import { LoginView } from './components/auth/LoginView.tsx';
 import { SecurityModal } from './components/auth/SecurityModal.tsx';
+import { DesktopZoomOverlay } from './components/common/DesktopZoomOverlay.tsx';
+import { HelpProvider, HelpToggleButton } from './components/common/LiveHelpSystem.tsx';
 import { PersonAvatar } from './components/common/UiPrimitives.tsx';
 import { TrialLockScreen } from './components/common/TrialLockScreen.tsx';
 import { MODULE_REGISTRY, ROLE_LABELS } from './config/modules.ts';
@@ -64,6 +66,7 @@ export default function App() {
   const [preselectedReserveBook, setPreselectedReserveBook] = useState<Book | null>(null);
   const [loanPrefill, setLoanPrefill] = useState<LoanPrefill | null>(null);
   const [securityOpen, setSecurityOpen] = useState(false);
+  const [authHelpContext, setAuthHelpContext] = useState<string>('auth.login.manager');
 
   async function checkBootStatus() {
     try {
@@ -132,27 +135,34 @@ export default function App() {
 
   if (trialLocked) {
     return (
-      <TrialLockScreen
-        clockRollback={trialLocked.clockRollback}
-        tampered={trialLocked.tampered}
-        retrying={retryingTrial}
-        onRetry={() => {
-          setRetryingTrial(true);
-          checkBootStatus();
-        }}
-      />
+      <>
+        <TrialLockScreen
+          clockRollback={trialLocked.clockRollback}
+          tampered={trialLocked.tampered}
+          retrying={retryingTrial}
+          onRetry={() => {
+            setRetryingTrial(true);
+            checkBootStatus();
+          }}
+        />
+        <DesktopZoomOverlay />
+      </>
     );
   }
 
   if (!currentUser) {
     return (
-      <LoginView
-        needsSetup={needsSetup}
-        onAuthenticated={(user) => {
-          setNeedsSetup(false);
-          setCurrentUser(user);
-        }}
-      />
+      <HelpProvider contextKey={authHelpContext}>
+        <LoginView
+          needsSetup={needsSetup}
+          onHelpContextChange={setAuthHelpContext}
+          onAuthenticated={(user) => {
+            setNeedsSetup(false);
+            setCurrentUser(user);
+          }}
+        />
+        <DesktopZoomOverlay />
+      </HelpProvider>
     );
   }
 
@@ -160,6 +170,7 @@ export default function App() {
   const extendedList = MODULE_REGISTRY.filter((m) => m.group === 'extended');
 
   return (
+    <HelpProvider contextKey={`module.${activeConfig.id}`}>
     <div className="min-h-screen bg-[#F3F6FA] flex text-slate-900">
       {/* Mobile Sidebar Overlay */}
       {mobileMenuOpen && (
@@ -206,6 +217,7 @@ export default function App() {
                   <button
                     key={item.id}
                     type="button"
+                    data-help={`nav.${item.id}`}
                     onClick={() => {
                       setActiveModule(item.id);
                       setMobileMenuOpen(false);
@@ -234,6 +246,7 @@ export default function App() {
                   <button
                     key={item.id}
                     type="button"
+                    data-help={`nav.${item.id}`}
                     onClick={() => {
                       setActiveModule(item.id);
                       setMobileMenuOpen(false);
@@ -268,6 +281,7 @@ export default function App() {
             <div className="mt-3 grid grid-cols-2 gap-2">
               <button
                 type="button"
+                data-help="sidebar.changePassword"
                 onClick={() => setSecurityOpen(true)}
                 className="flex items-center justify-center gap-1.5 py-2 px-2.5 text-xs font-semibold text-slate-600 bg-white border border-slate-200/80 hover:text-blue-600 hover:border-blue-200 hover:bg-blue-50/50 rounded-xl transition-colors cursor-pointer"
               >
@@ -276,6 +290,7 @@ export default function App() {
               </button>
               <button
                 type="button"
+                data-help="sidebar.logout"
                 onClick={handleLogout}
                 className="flex items-center justify-center gap-1.5 py-2 px-2.5 text-xs font-semibold text-slate-600 bg-white border border-slate-200/80 hover:text-rose-700 hover:border-rose-200 hover:bg-rose-50/50 rounded-xl transition-colors cursor-pointer"
               >
@@ -307,9 +322,11 @@ export default function App() {
             </div>
           </div>
 
-          <div className="flex items-center gap-3 shrink-0">
+          <div className="flex items-center gap-2.5 shrink-0">
+            <HelpToggleButton />
             <button
               type="button"
+              data-help="header.print"
               onClick={() => window.print()}
               title="چاپ نمای فعلی"
               className="p-2.5 bg-white border border-slate-200/80 text-slate-600 hover:text-blue-600 hover:border-blue-200 rounded-xl shadow-2xs transition-all cursor-pointer"
@@ -384,6 +401,8 @@ export default function App() {
       </div>
 
       <SecurityModal open={securityOpen} onClose={() => setSecurityOpen(false)} currentUser={currentUser} />
+      <DesktopZoomOverlay />
     </div>
+    </HelpProvider>
   );
 }

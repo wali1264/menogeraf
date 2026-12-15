@@ -23,6 +23,15 @@
   }
 }
 
+[data-help-highlighted="true"] {
+  outline: 2px dashed rgba(37, 99, 235, 0.52) !important;
+  outline-offset: 3px;
+}
+
+[data-help-highlighted="true"][data-help-mode="focus"] {
+  outline-color: rgba(5, 150, 105, 0.55) !important;
+}
+
 /* Tactile 3D Card & Surface Elevation System (Vendura-inspired luminous depth) */
 .card-3d {
   background-color: #ffffff;

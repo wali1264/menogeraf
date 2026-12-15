@@ -260,6 +260,7 @@ export function ReportsModule() {
         <button
           type="button"
           onClick={loadReports}
+          data-help="reports.retry"
           className="px-3.5 py-2 text-xs font-bold bg-white border border-rose-200 rounded-xl hover:bg-rose-100 cursor-pointer"
         >
           تلاش مجدد
@@ -292,6 +293,7 @@ export function ReportsModule() {
             <button
               type="button"
               onClick={() => applyPreset('all')}
+              data-help="reports.preset.all"
               className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer ${
                 activePreset === 'all'
                   ? 'bg-blue-600 text-white'
@@ -303,6 +305,7 @@ export function ReportsModule() {
             <button
               type="button"
               onClick={() => applyPreset('30d')}
+              data-help="reports.preset.30d"
               className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer ${
                 activePreset === '30d'
                   ? 'bg-blue-600 text-white'
@@ -314,6 +317,7 @@ export function ReportsModule() {
             <button
               type="button"
               onClick={() => applyPreset('90d')}
+              data-help="reports.preset.90d"
               className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer ${
                 activePreset === '90d'
                   ? 'bg-blue-600 text-white'
@@ -325,6 +329,7 @@ export function ReportsModule() {
             <button
               type="button"
               onClick={() => applyPreset('365d')}
+              data-help="reports.preset.365d"
               className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer ${
                 activePreset === '365d'
                   ? 'bg-blue-600 text-white'
@@ -340,6 +345,7 @@ export function ReportsModule() {
               type="button"
               onClick={loadReports}
               disabled={loading}
+              data-help="reports.refresh"
               className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-200 rounded-xl hover:bg-slate-50 cursor-pointer"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
@@ -348,17 +354,18 @@ export function ReportsModule() {
             <button
               type="button"
               onClick={handleExportCsv}
+              data-help="reports.exportCsv"
               className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-emerald-700 bg-emerald-50 border border-emerald-200/80 rounded-xl hover:bg-emerald-100 cursor-pointer"
             >
               <Download className="w-3.5 h-3.5" />
               <span>خروجی Excel (CSV)</span>
             </button>
-            <PrintButton label="چاپ گزارش رسمی A4" />
+            <PrintButton label="چاپ گزارش رسمی A4" helpId="reports.print" />
           </div>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-3 border-t border-slate-100">
-          <div>
+          <div data-help="reports.fromDate">
             <label className="block text-[11px] font-bold text-slate-500 mb-1">از تاریخ</label>
             <input
               type="date"
@@ -374,7 +381,7 @@ export function ReportsModule() {
             )}
           </div>
 
-          <div>
+          <div data-help="reports.toDate">
             <label className="block text-[11px] font-bold text-slate-500 mb-1">تا تاریخ</label>
             <input
               type="date"
@@ -390,7 +397,7 @@ export function ReportsModule() {
             )}
           </div>
 
-          <div>
+          <div data-help="reports.facultyFilter">
             <label className="block text-[11px] font-bold text-slate-500 mb-1">فیلتر پوهنځی</label>
             <select
               value={facultyFilter}
@@ -419,6 +426,7 @@ export function ReportsModule() {
         <button
           type="button"
           onClick={() => setActiveTab('overview')}
+          data-help="reports.tab.overview"
           className={`inline-flex items-center gap-2 px-4 py-2.5 text-xs font-bold rounded-xl transition-all cursor-pointer ${
             activeTab === 'overview'
               ? 'bg-blue-600 text-white shadow-[0_8px_18px_-6px_rgba(37,99,235,0.45)]'
@@ -432,6 +440,7 @@ export function ReportsModule() {
         <button
           type="button"
           onClick={() => setActiveTab('circulation')}
+          data-help="reports.tab.circulation"
           className={`inline-flex items-center gap-2 px-4 py-2.5 text-xs font-bold rounded-xl transition-all cursor-pointer ${
             activeTab === 'circulation'
               ? 'bg-blue-600 text-white shadow-[0_8px_18px_-6px_rgba(37,99,235,0.45)]'
@@ -445,6 +454,7 @@ export function ReportsModule() {
         <button
           type="button"
           onClick={() => setActiveTab('overdue_fines')}
+          data-help="reports.tab.overdueFines"
           className={`inline-flex items-center gap-2 px-4 py-2.5 text-xs font-bold rounded-xl transition-all cursor-pointer ${
             activeTab === 'overdue_fines'
               ? 'bg-blue-600 text-white shadow-[0_8px_18px_-6px_rgba(37,99,235,0.45)]'
@@ -474,29 +484,33 @@ export function ReportsModule() {
               value={`${formatFaNumber(data.summary.totalCopies)} جلد`}
               icon={BookOpen}
               tone="blue"
+              helpId="reports.stat.totalCopies"
             />
             <MiniStatCard
               label="اعضای رسمی فعال"
               value={`${formatFaNumber(data.summary.activeMembers)} از ${formatFaNumber(data.summary.totalMembers)}`}
               icon={Users}
               tone="emerald"
+              helpId="reports.stat.activeMembers"
             />
             <MiniStatCard
               label="کل گردش امانت (دوره)"
               value={`${formatFaNumber(data.summary.totalLoans)} فقره`}
               icon={ArrowRightLeft}
               tone="indigo"
+              helpId="reports.stat.totalLoans"
             />
             <MiniStatCard
               label="معوقات مالی جرایم"
               value={`${formatFaNumber(data.summary.unpaidFinesAfn)} افغانی`}
               icon={Banknote}
               tone="rose"
+              helpId="reports.stat.unpaidFines"
             />
           </div>
 
           {/* Faculty Inventory Table */}
-          <div className="card-3d overflow-hidden print-clean">
+          <div data-help="reports.panel.facultyInventory" className="card-3d overflow-hidden print-clean">
             <div className="px-6 py-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h3 className="text-base font-extrabold text-slate-900">توزیع موجودی و بهره‌برداری مخزن بر اساس پوهنځی</h3>
@@ -577,7 +591,7 @@ export function ReportsModule() {
 
           {/* Monthly Trend & Breakdown */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            <div className="card-3d p-6">
+            <div data-help="reports.panel.monthlyTrend" className="card-3d p-6">
               <h3 className="text-base font-extrabold text-slate-900">روند ماهانه گردش امانت و مراجعین</h3>
               <p className="text-xs text-slate-500 mt-1 mb-5">مقایسه ماهانه تعداد امانت‌ها (آبی) و مراجعین سالن مطالعه (سبز)</p>
 
@@ -618,7 +632,7 @@ export function ReportsModule() {
               )}
             </div>
 
-            <div className="card-3d p-6 space-y-6">
+            <div data-help="reports.panel.visitorsAndBreakdown" className="card-3d p-6 space-y-6">
               <div>
                 <h3 className="text-base font-extrabold text-slate-900">تحلیل اهداف مراجعه‌کنندگان</h3>
                 <p className="text-xs text-slate-500 mt-1 mb-4">سهم هر هدف مراجعه در بازه انتخاب‌شده</p>
@@ -692,7 +706,7 @@ export function ReportsModule() {
       {/* TAB 2: TOP BORROWED BOOKS & ACTIVE MEMBERS */}
       {activeTab === 'circulation' && (
         <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
-          <div className="card-3d overflow-hidden print-clean">
+          <div data-help="reports.panel.topBooks" className="card-3d overflow-hidden print-clean">
             <div className="px-6 py-4 border-b border-slate-100">
               <h3 className="text-base font-extrabold text-slate-900">۱۰ کتاب پرمخاطب و پرتقاضا</h3>
               <p className="text-xs text-slate-500 mt-0.5">بر اساس بیشترین تعداد امانت و تقاضای رزرو در کتابخانه</p>
@@ -745,7 +759,7 @@ export function ReportsModule() {
             )}
           </div>
 
-          <div className="card-3d overflow-hidden print-clean">
+          <div data-help="reports.panel.topMembers" className="card-3d overflow-hidden print-clean">
             <div className="px-6 py-4 border-b border-slate-100">
               <h3 className="text-base font-extrabold text-slate-900">۱۰ عضو فعال و کتاب‌خوان برتر</h3>
               <p className="text-xs text-slate-500 mt-0.5">اعضای دارای بیشترین تعداد امانت ثبت‌شده</p>
@@ -811,25 +825,25 @@ export function ReportsModule() {
       {activeTab === 'overdue_fines' && (
         <div className="space-y-6">
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-            <div className="card-3d p-5">
+            <div data-help="reports.finesStat.total" className="card-3d p-5">
               <div className="text-xs font-bold text-slate-500">کل جرایم ثبت‌شده</div>
               <div className="text-2xl font-extrabold text-slate-900 tabular-nums mt-1.5">
                 {formatFaNumber(data.summary.totalFinesAfn)} <span className="text-xs text-slate-500">افغانی</span>
               </div>
             </div>
-            <div className="card-3d p-5">
+            <div data-help="reports.finesStat.collected" className="card-3d p-5">
               <div className="text-xs font-bold text-slate-500">مجموع وصول‌شده</div>
               <div className="text-2xl font-extrabold text-emerald-600 tabular-nums mt-1.5">
                 {formatFaNumber(data.summary.collectedFinesAfn)} <span className="text-xs text-slate-500">افغانی</span>
               </div>
             </div>
-            <div className="card-3d p-5">
+            <div data-help="reports.finesStat.unpaid" className="card-3d p-5">
               <div className="text-xs font-bold text-slate-500">معوقه پرداخت‌نشده</div>
               <div className="text-2xl font-extrabold text-rose-600 tabular-nums mt-1.5">
                 {formatFaNumber(data.summary.unpaidFinesAfn)} <span className="text-xs text-slate-500">افغانی</span>
               </div>
             </div>
-            <div className="card-3d p-5">
+            <div data-help="reports.finesStat.waived" className="card-3d p-5">
               <div className="text-xs font-bold text-slate-500">بخشوده‌شده با مجوز مدیر</div>
               <div className="text-2xl font-extrabold text-blue-600 tabular-nums mt-1.5">
                 {formatFaNumber(data.summary.waivedFinesAfn)} <span className="text-xs text-slate-500">افغانی</span>
@@ -837,7 +851,7 @@ export function ReportsModule() {
             </div>
           </div>
 
-          <div className="card-3d overflow-hidden print-clean">
+          <div data-help="reports.panel.overdueLoans" className="card-3d overflow-hidden print-clean">
             <div className="px-6 py-4 border-b border-slate-100">
               <h3 className="text-base font-extrabold text-slate-900">فهرست امانت‌های تاخیردار نیازمند پیگیری</h3>
               <p className="text-xs text-slate-500 mt-0.5">
@@ -891,7 +905,7 @@ export function ReportsModule() {
             )}
           </div>
 
-          <div className="card-3d overflow-hidden print-clean">
+          <div data-help="reports.panel.unpaidFines" className="card-3d overflow-hidden print-clean">
             <div className="px-6 py-4 border-b border-slate-100">
               <h3 className="text-base font-extrabold text-slate-900">پرونده‌های جرایم معوقه (پرداخت‌نشده)</h3>
               <p className="text-xs text-slate-500 mt-0.5">بدهی‌های ثبت‌شده مالی که هنوز به‌طور کامل تسویه نشده‌اند</p>

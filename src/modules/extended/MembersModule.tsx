@@ -335,6 +335,7 @@ export function MembersModule({
           tone="blue"
           active={statusFilter === 'همه'}
           onClick={() => setStatusFilter('همه')}
+          helpId="members.stat.total"
         />
         <MiniStatCard
           label="اعضای فعال"
@@ -343,6 +344,7 @@ export function MembersModule({
           tone="emerald"
           active={statusFilter === 'فعال'}
           onClick={() => setStatusFilter('فعال')}
+          helpId="members.stat.active"
         />
         <MiniStatCard
           label="تعلیق / منقضی"
@@ -351,6 +353,7 @@ export function MembersModule({
           tone="amber"
           active={statusFilter === 'تعلیق'}
           onClick={() => setStatusFilter('تعلیق')}
+          helpId="members.stat.inactive"
         />
         <MiniStatCard
           label="دارای امانت فعال"
@@ -359,6 +362,7 @@ export function MembersModule({
           tone="indigo"
           active={statusFilter === 'دارای امانت'}
           onClick={() => setStatusFilter('دارای امانت')}
+          helpId="members.stat.withLoans"
         />
       </div>
 
@@ -372,6 +376,7 @@ export function MembersModule({
               value={search}
               onChange={(e) => setSearch(toEnDigits(e.target.value))}
               placeholder="جست‌وجوی سریع نام، آی‌دی، تماس یا پوهنځی..."
+              data-help="members.search"
               className="w-full pr-10 pl-4 py-2.5 text-sm bg-slate-50/80 border border-slate-200/80 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600 transition-all"
             />
           </div>
@@ -379,6 +384,7 @@ export function MembersModule({
           <select
             value={facultyFilter}
             onChange={(e) => setFacultyFilter(e.target.value)}
+            data-help="members.facultyFilter"
             className="px-3.5 py-2.5 text-sm font-medium bg-white border border-slate-200 rounded-xl focus:outline-none focus:border-blue-600"
           >
             <option value="همه">همه پوهنځی‌ها</option>
@@ -392,6 +398,7 @@ export function MembersModule({
           <select
             value={typeFilter}
             onChange={(e) => setTypeFilter(e.target.value)}
+            data-help="members.typeFilter"
             className="px-3.5 py-2.5 text-sm font-medium bg-white border border-slate-200 rounded-xl focus:outline-none focus:border-blue-600"
           >
             <option value="همه">همه نقش‌ها</option>
@@ -411,6 +418,7 @@ export function MembersModule({
                 setTypeFilter('همه');
                 setSearch('');
               }}
+              data-help="members.resetFilter"
               className="px-3 py-2.5 text-xs font-semibold text-slate-600 bg-slate-100 rounded-xl hover:bg-slate-200 cursor-pointer"
             >
               پاک‌کردن فیلترها
@@ -420,6 +428,7 @@ export function MembersModule({
           <button
             type="button"
             onClick={openNewModal}
+            data-help="members.btn.create"
             className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-bold rounded-xl btn-3d-primary cursor-pointer whitespace-nowrap"
           >
             <UserPlus className="w-4 h-4" />
@@ -448,6 +457,7 @@ export function MembersModule({
           description="محصلین و استادان پوهنتون غرجستان را عضو کتابخانه کنید تا امکان امانت کتاب داشته باشند."
           actionLabel="ثبت عضو جدید"
           onAction={openNewModal}
+          actionHelpId="members.btn.create"
         />
       ) : (
         <div className={`card-3d overflow-hidden print-clean ${cardMember ? 'no-print' : ''}`}>
@@ -471,6 +481,7 @@ export function MembersModule({
                       <button
                         type="button"
                         onClick={() => openProfileModal(m)}
+                        data-help="members.action.profile"
                         className="flex items-center gap-3 text-right group cursor-pointer"
                       >
                         <PersonAvatar name={m.full_name} tone={m.member_type === 'استاد' ? 'violet' : 'blue'} />
@@ -521,6 +532,7 @@ export function MembersModule({
                           type="button"
                           onClick={() => openProfileModal(m)}
                           disabled={profileLoading}
+                          data-help="members.action.profile"
                           title="مشاهده پروفایل و سوابق کامل"
                           className="p-2 text-slate-500 hover:text-blue-600 hover:bg-blue-50 rounded-lg cursor-pointer"
                         >
@@ -530,6 +542,7 @@ export function MembersModule({
                           <button
                             type="button"
                             onClick={() => onQuickLoan(m)}
+                            data-help="members.action.quickLoan"
                             title="ثبت امانت کتاب برای این عضو"
                             className="p-2 text-slate-500 hover:text-emerald-700 hover:bg-emerald-50 rounded-lg cursor-pointer"
                           >
@@ -539,6 +552,7 @@ export function MembersModule({
                         <button
                           type="button"
                           onClick={() => setCardMember(m)}
+                          data-help="members.action.card"
                           title="کارت عضویت قابل چاپ"
                           className="p-2 text-slate-500 hover:text-blue-600 hover:bg-blue-50 rounded-lg cursor-pointer"
                         >
@@ -547,6 +561,7 @@ export function MembersModule({
                         <button
                           type="button"
                           onClick={() => openEditModal(m)}
+                          data-help="members.action.edit"
                           title="ویرایش مشخصات عضو"
                           className="p-2 text-slate-500 hover:text-blue-600 hover:bg-blue-50 rounded-lg cursor-pointer"
                         >
@@ -556,6 +571,7 @@ export function MembersModule({
                           type="button"
                           onClick={() => toggleStatus(m)}
                           disabled={renewingId === m.id}
+                          data-help="members.action.toggleStatus"
                           className="px-2.5 py-1.5 text-xs font-semibold text-slate-700 bg-slate-100 rounded-lg hover:bg-slate-200 cursor-pointer whitespace-nowrap"
                         >
                           {m.status === 'منقضی'
@@ -568,6 +584,7 @@ export function MembersModule({
                           <button
                             type="button"
                             onClick={() => handleDelete(m.id)}
+                            data-help="members.action.delete"
                             title="حذف عضو"
                             className="p-2 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg cursor-pointer"
                           >
@@ -588,6 +605,7 @@ export function MembersModule({
       <Modal
         open={modalOpen}
         title={editingMember ? `ویرایش پرونده عضو: ${editingMember.full_name}` : 'ثبت عضویت جدید کتابخانه'}
+        helpId="modal.memberForm"
         onClose={() => setModalOpen(false)}
       >
         <form onSubmit={handleSave} className="space-y-4">
@@ -597,7 +615,7 @@ export function MembersModule({
             </div>
           )}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div>
+            <div data-help="members.form.code">
               <label className="block text-xs font-bold text-slate-700 mb-1.5">شماره عضویت / آی‌دی *</label>
               <input
                 type="text"
@@ -609,7 +627,7 @@ export function MembersModule({
                 className="w-full px-3.5 py-2.5 text-sm font-mono-code border border-slate-200 rounded-xl focus:outline-none focus:border-blue-600"
               />
             </div>
-            <div>
+            <div data-help="members.form.fullName">
               <label className="block text-xs font-bold text-slate-700 mb-1.5">نام و تخلص *</label>
               <input
                 type="text"
@@ -619,7 +637,7 @@ export function MembersModule({
                 className="w-full px-3.5 py-2.5 text-sm border border-slate-200 rounded-xl focus:outline-none focus:border-blue-600"
               />
             </div>
-            <div>
+            <div data-help="members.form.type">
               <label className="block text-xs font-bold text-slate-700 mb-1.5">نوع عضویت</label>
               <select
                 value={form.member_type}
@@ -631,7 +649,7 @@ export function MembersModule({
                 <option value="کارمند علمی">کارمند علمی</option>
               </select>
             </div>
-            <div>
+            <div data-help="members.form.faculty">
               <label className="block text-xs font-bold text-slate-700 mb-1.5">پوهنځی</label>
               <select
                 value={form.faculty}
@@ -645,7 +663,7 @@ export function MembersModule({
                 ))}
               </select>
             </div>
-            <div>
+            <div data-help="members.form.semesterOrRank">
               <label className="block text-xs font-bold text-slate-700 mb-1.5">سمستر / رتبه علمی</label>
               <input
                 type="text"
@@ -655,7 +673,7 @@ export function MembersModule({
                 className="w-full px-3.5 py-2.5 text-sm border border-slate-200 rounded-xl focus:outline-none focus:border-blue-600"
               />
             </div>
-            <div>
+            <div data-help="members.form.maxLoans">
               <label className="block text-xs font-bold text-slate-700 mb-1.5">سقف مجاز امانت هم‌زمان *</label>
               <input
                 type="text"
@@ -668,7 +686,7 @@ export function MembersModule({
                 className="w-full px-3.5 py-2.5 text-sm font-mono-code tabular-nums border border-slate-200 rounded-xl focus:outline-none focus:border-blue-600"
               />
             </div>
-            <div>
+            <div data-help="members.form.phone">
               <label className="block text-xs font-bold text-slate-700 mb-1.5">شماره تماس</label>
               <input
                 type="text"
@@ -678,7 +696,7 @@ export function MembersModule({
                 className="w-full px-3.5 py-2.5 text-sm font-mono-code border border-slate-200 rounded-xl focus:outline-none focus:border-blue-600"
               />
             </div>
-            <div>
+            <div data-help="members.form.email">
               <label className="block text-xs font-bold text-slate-700 mb-1.5">ایمیل دانشگاهی</label>
               <input
                 type="email"
@@ -688,7 +706,7 @@ export function MembersModule({
                 className="w-full px-3.5 py-2.5 text-sm font-mono-code border border-slate-200 rounded-xl focus:outline-none focus:border-blue-600"
               />
             </div>
-            <div>
+            <div data-help="members.form.expiryDate">
               <label className="block text-xs font-bold text-slate-700 mb-1.5">تاریخ انقضای عضویت (اختیاری)</label>
               <input
                 type="date"
@@ -704,7 +722,7 @@ export function MembersModule({
               )}
             </div>
             {editingMember && (
-              <div>
+              <div data-help="members.form.status">
                 <label className="block text-xs font-bold text-slate-700 mb-1.5">وضعیت حساب</label>
                 <select
                   value={form.status}
@@ -722,6 +740,7 @@ export function MembersModule({
             <button
               type="button"
               onClick={() => setModalOpen(false)}
+              data-help="members.form.cancel"
               className="px-4 py-2.5 text-xs font-semibold text-slate-700 bg-slate-100 rounded-xl cursor-pointer"
             >
               انصراف
@@ -729,6 +748,7 @@ export function MembersModule({
             <button
               type="submit"
               disabled={saving}
+              data-help="members.form.submit"
               className="px-5 py-2.5 text-xs font-bold rounded-xl btn-3d-primary cursor-pointer"
             >
               {saving ? 'در حال ذخیره...' : editingMember ? 'ذخیره تغییرات' : 'ثبت عضو'}
@@ -741,6 +761,7 @@ export function MembersModule({
       <Modal
         open={Boolean(profile)}
         title={profile ? `پرونده کامل عضو: ${profile.member.full_name}` : 'پرونده عضو'}
+        helpId="modal.memberProfile"
         onClose={() => setProfile(null)}
         maxWidth="max-w-3xl"
       >
@@ -788,6 +809,7 @@ export function MembersModule({
                       setProfile(null);
                       onQuickLoan(target);
                     }}
+                    data-help="members.profile.quickLoan"
                     className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-bold rounded-xl btn-3d-primary cursor-pointer"
                   >
                     <ArrowRightLeft className="w-3.5 h-3.5" />
@@ -804,6 +826,7 @@ export function MembersModule({
                       type="button"
                       onClick={() => handleRenewMembership(profile.member, 180)}
                       disabled={renewingId === profile.member.id}
+                      data-help="members.profile.renew6m"
                       className="inline-flex items-center gap-1 px-3 py-2 text-xs font-semibold text-blue-700 bg-blue-50 border border-blue-200 rounded-xl hover:bg-blue-100 cursor-pointer"
                     >
                       <RefreshCw className="w-3.5 h-3.5" />
@@ -813,6 +836,7 @@ export function MembersModule({
                       type="button"
                       onClick={() => handleRenewMembership(profile.member, 365)}
                       disabled={renewingId === profile.member.id}
+                      data-help="members.profile.renew1y"
                       className="inline-flex items-center gap-1 px-3 py-2 text-xs font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-xl hover:bg-emerald-100 cursor-pointer"
                     >
                       <CalendarPlus className="w-3.5 h-3.5" />
@@ -825,19 +849,19 @@ export function MembersModule({
 
             {/* Quick Metric Strip */}
             <div className="grid grid-cols-3 gap-3 text-xs">
-              <div className="p-3 rounded-xl bg-white border border-slate-200/80">
+              <div data-help="members.profile.statLoans" className="p-3 rounded-xl bg-white border border-slate-200/80">
                 <div className="text-slate-500">امانت‌های فعال / سقف</div>
                 <div className="text-base font-extrabold text-slate-900 tabular-nums mt-1">
                   {toFaDigits(profile.member.active_loans_count ?? 0)} از {toFaDigits(profile.member.max_loans)} جلد
                 </div>
               </div>
-              <div className="p-3 rounded-xl bg-white border border-slate-200/80">
+              <div data-help="members.profile.statOverdue" className="p-3 rounded-xl bg-white border border-slate-200/80">
                 <div className="text-slate-500">امانت‌های تاخیردار</div>
                 <div className="text-base font-extrabold text-rose-600 tabular-nums mt-1">
                   {toFaDigits(profile.member.overdue_loans_count ?? 0)} مورد
                 </div>
               </div>
-              <div className="p-3 rounded-xl bg-white border border-slate-200/80">
+              <div data-help="members.profile.statFines" className="p-3 rounded-xl bg-white border border-slate-200/80">
                 <div className="text-slate-500">جریمه پرداخت‌نشده</div>
                 <div className="text-base font-extrabold text-amber-700 tabular-nums mt-1">
                   {formatFaNumber(profile.member.unpaid_fines_afn ?? 0)} افغانی
@@ -850,6 +874,7 @@ export function MembersModule({
               <button
                 type="button"
                 onClick={() => setProfileTab('loans')}
+                data-help="members.profile.tabLoans"
                 className={`px-3.5 py-2 text-xs font-bold rounded-xl transition-colors cursor-pointer ${
                   profileTab === 'loans' ? 'bg-blue-600 text-white' : 'text-slate-600 hover:bg-slate-100'
                 }`}
@@ -859,6 +884,7 @@ export function MembersModule({
               <button
                 type="button"
                 onClick={() => setProfileTab('reservations')}
+                data-help="members.profile.tabReservations"
                 className={`px-3.5 py-2 text-xs font-bold rounded-xl transition-colors cursor-pointer ${
                   profileTab === 'reservations' ? 'bg-blue-600 text-white' : 'text-slate-600 hover:bg-slate-100'
                 }`}
@@ -868,6 +894,7 @@ export function MembersModule({
               <button
                 type="button"
                 onClick={() => setProfileTab('fines')}
+                data-help="members.profile.tabFines"
                 className={`px-3.5 py-2 text-xs font-bold rounded-xl transition-colors cursor-pointer ${
                   profileTab === 'fines' ? 'bg-blue-600 text-white' : 'text-slate-600 hover:bg-slate-100'
                 }`}
@@ -973,6 +1000,7 @@ export function MembersModule({
       <Modal
         open={Boolean(cardMember)}
         title="کارت رسمی عضویت کتابخانه مرکزی"
+        helpId="modal.memberCard"
         onClose={() => setCardMember(null)}
         maxWidth="max-w-md"
       >
@@ -1011,6 +1039,7 @@ export function MembersModule({
               <button
                 type="button"
                 onClick={() => setCardMember(null)}
+                data-help="members.card.close"
                 className="px-4 py-2.5 text-xs font-semibold text-slate-700 bg-slate-100 rounded-xl cursor-pointer"
               >
                 بستن
@@ -1018,6 +1047,7 @@ export function MembersModule({
               <button
                 type="button"
                 onClick={() => window.print()}
+                data-help="members.card.print"
                 className="flex-1 inline-flex items-center justify-center gap-1.5 py-2.5 text-xs font-bold rounded-xl btn-3d-primary cursor-pointer"
               >
                 <Printer className="w-4 h-4" />

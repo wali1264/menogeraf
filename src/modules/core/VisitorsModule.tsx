@@ -146,6 +146,7 @@ export function VisitorsModule({ currentUser }: { currentUser: SessionUser }) {
           value={stats.total}
           icon={Users}
           tone="blue"
+          helpId="visitors.stat.total"
           active={filterMode === 'all'}
           onClick={() => setFilterMode('all')}
         />
@@ -154,6 +155,7 @@ export function VisitorsModule({ currentUser }: { currentUser: SessionUser }) {
           value={stats.insideToday}
           icon={UserCheck}
           tone="emerald"
+          helpId="visitors.stat.inside"
           active={filterMode === 'inside'}
           onClick={() => setFilterMode('inside')}
         />
@@ -162,6 +164,7 @@ export function VisitorsModule({ currentUser }: { currentUser: SessionUser }) {
           value={stats.left}
           icon={DoorOpen}
           tone="slate"
+          helpId="visitors.stat.left"
           active={filterMode === 'left'}
           onClick={() => setFilterMode('left')}
         />
@@ -173,6 +176,7 @@ export function VisitorsModule({ currentUser }: { currentUser: SessionUser }) {
           <Search className="w-4 h-4 text-slate-400 absolute right-3.5 top-1/2 -translate-y-1/2" />
           <input
             type="text"
+            data-help="visitors.search"
             value={search}
             onChange={(e) => setSearch(toEnDigits(e.target.value))}
             placeholder="جست‌وجوی آنی نام مراجعه‌کننده، آی‌دی یا پوهنځی..."
@@ -184,6 +188,7 @@ export function VisitorsModule({ currentUser }: { currentUser: SessionUser }) {
           <PrintButton label="چاپ لیست" />
           <button
             type="button"
+            data-help="visitors.btn.create"
             onClick={() => setModalOpen(true)}
             className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-bold rounded-xl btn-3d-primary cursor-pointer whitespace-nowrap"
           >
@@ -200,6 +205,7 @@ export function VisitorsModule({ currentUser }: { currentUser: SessionUser }) {
           </span>
           <button
             type="button"
+            data-help="visitors.btn.closeStale"
             disabled={closingStale}
             onClick={handleCloseStale}
             className="px-3 py-1.5 font-bold bg-white border border-amber-300 text-amber-900 rounded-lg hover:bg-amber-100 cursor-pointer shrink-0"
@@ -223,6 +229,7 @@ export function VisitorsModule({ currentUser }: { currentUser: SessionUser }) {
           description="ورود محصلین و اساتید به سالن مطالعه را ثبت کنید."
           actionLabel="ثبت ورود"
           onAction={() => setModalOpen(true)}
+          actionHelpId="visitors.btn.create"
         />
       ) : (
         <div className="card-3d overflow-hidden print-clean">
@@ -286,6 +293,7 @@ export function VisitorsModule({ currentUser }: { currentUser: SessionUser }) {
                         {!v.check_out_time && (
                           <button
                             type="button"
+                            data-help="visitors.action.checkout"
                             onClick={() => handleCheckout(v.id)}
                             className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-blue-700 bg-blue-50 border border-blue-200/80 rounded-lg hover:bg-blue-100 cursor-pointer"
                           >
@@ -296,6 +304,7 @@ export function VisitorsModule({ currentUser }: { currentUser: SessionUser }) {
                         {currentUser.role === 'manager' && (
                           <button
                             type="button"
+                            data-help="visitors.action.delete"
                             onClick={() => handleDelete(v.id)}
                             title="حذف"
                             className="p-2 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg cursor-pointer"
@@ -313,7 +322,7 @@ export function VisitorsModule({ currentUser }: { currentUser: SessionUser }) {
         </div>
       )}
 
-      <Modal open={modalOpen} title="ثبت ورود مراجعه‌کننده" onClose={() => setModalOpen(false)}>
+      <Modal open={modalOpen} title="ثبت ورود مراجعه‌کننده" onClose={() => setModalOpen(false)} helpId="modal.visitorForm">
         <form onSubmit={handleCreate} className="space-y-4">
           {formError && (
             <div className="p-3 text-xs font-medium text-rose-800 bg-rose-50 border border-rose-200 rounded-xl">
@@ -322,7 +331,7 @@ export function VisitorsModule({ currentUser }: { currentUser: SessionUser }) {
           )}
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div>
+            <div data-help="visitors.form.fullName">
               <label className="block text-xs font-bold text-slate-700 mb-1.5">نام و تخلص *</label>
               <input
                 type="text"
@@ -333,7 +342,7 @@ export function VisitorsModule({ currentUser }: { currentUser: SessionUser }) {
               />
             </div>
 
-            <div>
+            <div data-help="visitors.form.visitorCode">
               <label className="block text-xs font-bold text-slate-700 mb-1.5">شماره آی‌دی</label>
               <input
                 type="text"
@@ -345,7 +354,7 @@ export function VisitorsModule({ currentUser }: { currentUser: SessionUser }) {
               />
             </div>
 
-            <div>
+            <div data-help="visitors.form.visitorType">
               <label className="block text-xs font-bold text-slate-700 mb-1.5">نوع مراجعه‌کننده</label>
               <select
                 value={form.visitor_type}
@@ -358,7 +367,7 @@ export function VisitorsModule({ currentUser }: { currentUser: SessionUser }) {
               </select>
             </div>
 
-            <div>
+            <div data-help="visitors.form.faculty">
               <label className="block text-xs font-bold text-slate-700 mb-1.5">پوهنځی</label>
               <select
                 value={form.faculty}
@@ -373,7 +382,7 @@ export function VisitorsModule({ currentUser }: { currentUser: SessionUser }) {
               </select>
             </div>
 
-            <div className="md:col-span-2">
+            <div className="md:col-span-2" data-help="visitors.form.purpose">
               <label className="block text-xs font-bold text-slate-700 mb-1.5">هدف مراجعه</label>
               <select
                 value={form.purpose}
@@ -388,7 +397,7 @@ export function VisitorsModule({ currentUser }: { currentUser: SessionUser }) {
               </select>
             </div>
 
-            <div className="md:col-span-2">
+            <div className="md:col-span-2" data-help="visitors.form.notes">
               <label className="block text-xs font-bold text-slate-700 mb-1.5">توضیحات</label>
               <input
                 type="text"
@@ -402,6 +411,7 @@ export function VisitorsModule({ currentUser }: { currentUser: SessionUser }) {
           <div className="flex items-center justify-end gap-2.5 pt-4 border-t border-slate-100">
             <button
               type="button"
+              data-help="visitors.form.cancel"
               onClick={() => setModalOpen(false)}
               className="px-4 py-2.5 text-xs font-semibold text-slate-700 bg-slate-100 rounded-xl hover:bg-slate-200 cursor-pointer"
             >
@@ -410,6 +420,7 @@ export function VisitorsModule({ currentUser }: { currentUser: SessionUser }) {
             <button
               type="submit"
               disabled={saving}
+              data-help="visitors.form.submit"
               className="px-5 py-2.5 text-xs font-bold rounded-xl btn-3d-primary disabled:opacity-60 cursor-pointer"
             >
               {saving ? 'در حال ثبت...' : 'ثبت ورود'}

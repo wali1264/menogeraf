@@ -276,12 +276,12 @@ export function SettingsModule({
 
       <div className="no-print grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* Library Policy Settings */}
-        <div className="lg:col-span-5 card-3d p-6">
+        <div data-help="settings.policy.panel" className="lg:col-span-5 card-3d p-6">
           <h2 className="text-base font-extrabold text-slate-900">تنظیمات و قوانین امانت</h2>
           <p className="text-xs text-slate-500 mt-1 mb-5">مقادیر پایه برای محاسبه جریمه، مهلت امانت و نگهداری رزرو</p>
 
           <form onSubmit={handleSaveSettings} className="space-y-4">
-            <div>
+            <div data-help="settings.policy.libraryName">
               <label className="block text-xs font-bold text-slate-700 mb-1.5">نام رسمی کتابخانه</label>
               <input
                 type="text"
@@ -293,7 +293,7 @@ export function SettingsModule({
               />
             </div>
 
-            <div>
+            <div data-help="settings.policy.dailyFine">
               <label className="block text-xs font-bold text-slate-700 mb-1.5">جریمه تاخیر روزانه (افغانی)</label>
               <input
                 type="text"
@@ -307,7 +307,7 @@ export function SettingsModule({
               />
             </div>
 
-            <div>
+            <div data-help="settings.policy.maxLoanDays">
               <label className="block text-xs font-bold text-slate-700 mb-1.5">سقف استاندارد مدت امانت (روز)</label>
               <input
                 type="text"
@@ -321,7 +321,7 @@ export function SettingsModule({
               />
             </div>
 
-            <div>
+            <div data-help="settings.policy.holdHours">
               <label className="block text-xs font-bold text-slate-700 mb-1.5">مهلت نگهداری کتاب رزروشده (ساعت)</label>
               <input
                 type="text"
@@ -341,6 +341,7 @@ export function SettingsModule({
               <button
                 type="submit"
                 disabled={savingSettings}
+                data-help="settings.policy.save"
                 className="inline-flex items-center gap-2 px-5 py-2.5 text-xs font-bold rounded-xl btn-3d-primary disabled:opacity-60 cursor-pointer"
               >
                 <Save className="w-4 h-4" />
@@ -355,7 +356,7 @@ export function SettingsModule({
         </div>
 
         {/* SQLite Backup & Recovery */}
-        <div className="lg:col-span-7 card-3d p-6">
+        <div data-help="settings.backup.panel" className="lg:col-span-7 card-3d p-6">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-100">
             <div>
               <h2 className="text-base font-extrabold text-slate-900">پشتیبان‌گیری و بازیابی دیتابیس (SQLite)</h2>
@@ -375,6 +376,7 @@ export function SettingsModule({
                 <button
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
+                  data-help="settings.backup.uploadBtn"
                   className="inline-flex items-center gap-1.5 px-3.5 py-2.5 text-xs font-bold text-slate-700 bg-white border border-slate-200 rounded-xl hover:bg-slate-50 cursor-pointer whitespace-nowrap"
                 >
                   <Upload className="w-4 h-4 text-blue-600" />
@@ -384,6 +386,7 @@ export function SettingsModule({
                   type="button"
                   onClick={handleCreateBackup}
                   disabled={creatingBackup}
+                  data-help="settings.backup.createBtn"
                   className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-bold rounded-xl btn-3d-primary disabled:opacity-60 cursor-pointer whitespace-nowrap"
                 >
                   <DatabaseBackup className="w-4 h-4" />
@@ -421,6 +424,7 @@ export function SettingsModule({
                           b.filename
                         )
                       }
+                      data-help="settings.backup.download"
                       className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-blue-700 bg-blue-50 border border-blue-200/80 rounded-lg hover:bg-blue-100 cursor-pointer"
                     >
                       <Download className="w-3.5 h-3.5" />
@@ -429,6 +433,7 @@ export function SettingsModule({
                     <button
                       type="button"
                       onClick={() => setPendingRestore({ kind: 'server', filename: b.filename })}
+                      data-help="settings.backup.restore"
                       className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-amber-800 bg-amber-50 border border-amber-200/80 rounded-lg hover:bg-amber-100 cursor-pointer"
                     >
                       <RotateCcw className="w-3.5 h-3.5" />
@@ -437,6 +442,7 @@ export function SettingsModule({
                     <button
                       type="button"
                       onClick={() => setPendingDeleteBackup(b.filename)}
+                      data-help="settings.backup.delete"
                       title="حذف فایل پشتیبان"
                       className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg cursor-pointer"
                     >
@@ -457,7 +463,7 @@ export function SettingsModule({
         </div>
       )}
       {isManager && (
-        <div className="card-3d p-6 print-clean">
+        <div data-help="settings.audit.panel" className="card-3d p-6 print-clean">
           <div className="no-print flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-slate-100">
             <div className="flex items-center gap-2.5">
               <div className="w-9 h-9 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center">
@@ -469,7 +475,7 @@ export function SettingsModule({
               </div>
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              <PrintButton label="چاپ گزارش فعالیت" />
+              <PrintButton label="چاپ گزارش فعالیت" helpId="settings.audit.print" />
               <ManagerMasterKeyBadge />
             </div>
           </div>
@@ -481,6 +487,7 @@ export function SettingsModule({
               value={auditSearch}
               onChange={(e) => setAuditSearch(toEnDigits(e.target.value))}
               placeholder="جست‌وجو در نام کاربر، عملیات یا جزئیات..."
+              data-help="settings.audit.search"
               className="w-full pr-9 pl-3 py-2 text-xs bg-slate-50/80 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:border-blue-600"
             />
           </div>
@@ -532,6 +539,7 @@ export function SettingsModule({
       <Modal
         open={Boolean(pendingRestore)}
         title="تایید بازیابی کامل دیتابیس کتابخانه"
+        helpId="modal.restoreConfirm"
         onClose={() => !restoring && setPendingRestore(null)}
         maxWidth="max-w-md"
       >
@@ -559,6 +567,7 @@ export function SettingsModule({
                 type="button"
                 disabled={restoring}
                 onClick={() => setPendingRestore(null)}
+                data-help="settings.restoreConfirm.cancel"
                 className="px-4 py-2.5 text-xs font-semibold text-slate-700 bg-slate-100 rounded-xl cursor-pointer"
               >
                 انصراف
@@ -567,6 +576,7 @@ export function SettingsModule({
                 type="button"
                 disabled={restoring}
                 onClick={confirmRestore}
+                data-help="settings.restoreConfirm.confirm"
                 className="inline-flex items-center gap-1.5 px-5 py-2.5 text-xs font-bold rounded-xl btn-3d-primary disabled:opacity-60 cursor-pointer"
               >
                 <RotateCcw className="w-4 h-4" />
@@ -581,6 +591,7 @@ export function SettingsModule({
       <Modal
         open={Boolean(pendingDeleteBackup)}
         title="حذف فایل پشتیبان"
+        helpId="modal.backupDeleteConfirm"
         onClose={() => !deletingBackup && setPendingDeleteBackup(null)}
         maxWidth="max-w-sm"
       >
@@ -594,6 +605,7 @@ export function SettingsModule({
                 type="button"
                 disabled={deletingBackup}
                 onClick={() => setPendingDeleteBackup(null)}
+                data-help="settings.backupDelete.cancel"
                 className="px-4 py-2 text-xs font-semibold text-slate-700 bg-slate-100 rounded-xl cursor-pointer"
               >
                 انصراف
@@ -602,6 +614,7 @@ export function SettingsModule({
                 type="button"
                 disabled={deletingBackup}
                 onClick={confirmDeleteBackup}
+                data-help="settings.backupDelete.confirm"
                 className="px-4 py-2 text-xs font-bold text-white bg-rose-600 hover:bg-rose-700 rounded-xl cursor-pointer"
               >
                 {deletingBackup ? 'در حال حذف...' : 'حذف فایل'}

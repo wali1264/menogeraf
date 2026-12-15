@@ -404,6 +404,7 @@ export function FinesModule({ currentUser }: { currentUser: SessionUser }) {
           tone="blue"
           active={statusFilter === 'همه'}
           onClick={() => setStatusFilter('همه')}
+          helpId="fines.stat.total"
         />
         <MiniStatCard
           label="پرداخت‌نشده"
@@ -412,6 +413,7 @@ export function FinesModule({ currentUser }: { currentUser: SessionUser }) {
           tone="rose"
           active={statusFilter === 'پرداخت‌نشده'}
           onClick={() => setStatusFilter(statusFilter === 'پرداخت‌نشده' ? 'همه' : 'پرداخت‌نشده')}
+          helpId="fines.stat.unpaid"
         />
         <MiniStatCard
           label="تسویه‌شده"
@@ -420,6 +422,7 @@ export function FinesModule({ currentUser }: { currentUser: SessionUser }) {
           tone="emerald"
           active={statusFilter === 'تسویه‌شده'}
           onClick={() => setStatusFilter(statusFilter === 'تسویه‌شده' ? 'همه' : 'تسویه‌شده')}
+          helpId="fines.stat.settled"
         />
         <MiniStatCard
           label="بخشوده‌شده"
@@ -428,12 +431,13 @@ export function FinesModule({ currentUser }: { currentUser: SessionUser }) {
           tone="indigo"
           active={statusFilter === 'بخشوده‌شده'}
           onClick={() => setStatusFilter(statusFilter === 'بخشوده‌شده' ? 'همه' : 'بخشوده‌شده')}
+          helpId="fines.stat.waived"
         />
       </div>
 
       {/* Financial Summary Strip */}
       <div className="no-print grid grid-cols-1 md:grid-cols-3 gap-5">
-        <div className="card-3d p-5 flex items-center justify-between gap-4">
+        <div data-help="fines.summary.remaining" className="card-3d p-5 flex items-center justify-between gap-4">
           <div>
             <div className="text-xs font-bold text-slate-500">جرایم معوقه باقی‌مانده</div>
             <div className="text-2xl font-extrabold text-rose-600 tabular-nums mt-1.5">
@@ -446,7 +450,7 @@ export function FinesModule({ currentUser }: { currentUser: SessionUser }) {
           </div>
         </div>
 
-        <div className="card-3d p-5 flex items-center justify-between gap-4">
+        <div data-help="fines.summary.collected" className="card-3d p-5 flex items-center justify-between gap-4">
           <div>
             <div className="text-xs font-bold text-slate-500">مجموع مبالغ وصول‌شده</div>
             <div className="text-2xl font-extrabold text-emerald-600 tabular-nums mt-1.5">
@@ -459,7 +463,7 @@ export function FinesModule({ currentUser }: { currentUser: SessionUser }) {
           </div>
         </div>
 
-        <div className="card-3d p-5 flex items-center justify-between gap-4">
+        <div data-help="fines.summary.issued" className="card-3d p-5 flex items-center justify-between gap-4">
           <div>
             <div className="text-xs font-bold text-slate-500">جمع کل جرایم ثبت‌شده</div>
             <div className="text-2xl font-extrabold text-slate-900 tabular-nums mt-1.5">
@@ -483,6 +487,7 @@ export function FinesModule({ currentUser }: { currentUser: SessionUser }) {
               value={search}
               onChange={(e) => setSearch(toEnDigits(e.target.value))}
               placeholder="جست‌وجوی نام عضو، کد عضویت، کتاب، بارکد یا توضیحات..."
+              data-help="fines.search"
               className="w-full pr-10 pl-3.5 py-2.5 text-sm bg-slate-50/70 border border-slate-200/90 rounded-xl focus:bg-white focus:outline-none focus:border-blue-600"
             />
           </div>
@@ -490,6 +495,7 @@ export function FinesModule({ currentUser }: { currentUser: SessionUser }) {
           <select
             value={facultyFilter}
             onChange={(e) => setFacultyFilter(e.target.value)}
+            data-help="fines.facultyFilter"
             className="px-3.5 py-2.5 text-sm font-medium bg-white border border-slate-200 rounded-xl focus:outline-none focus:border-blue-600"
           >
             <option value="همه">همه پوهنځی‌ها</option>
@@ -510,6 +516,7 @@ export function FinesModule({ currentUser }: { currentUser: SessionUser }) {
                 setFacultyFilter('همه');
                 setSearch('');
               }}
+              data-help="fines.resetFilter"
               className="px-3 py-2.5 text-xs font-semibold text-slate-600 bg-slate-100 rounded-xl hover:bg-slate-200 cursor-pointer"
             >
               پاک‌کردن فیلترها
@@ -519,6 +526,7 @@ export function FinesModule({ currentUser }: { currentUser: SessionUser }) {
           <button
             type="button"
             onClick={openCreateModal}
+            data-help="fines.btn.create"
             className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-bold rounded-xl btn-3d-primary cursor-pointer whitespace-nowrap"
           >
             <PlusCircle className="w-4 h-4" />
@@ -537,6 +545,7 @@ export function FinesModule({ currentUser }: { currentUser: SessionUser }) {
             <button
               type="button"
               onClick={() => setReceiptFine(lastUpdatedFine)}
+              data-help="fines.notice.receiptBtn"
               className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-blue-700 bg-white border border-blue-200 rounded-lg hover:bg-blue-100/60 cursor-pointer shrink-0"
             >
               <Printer className="w-3.5 h-3.5" />
@@ -560,6 +569,7 @@ export function FinesModule({ currentUser }: { currentUser: SessionUser }) {
           description="جرایم تاخیر هنگام بازگشت کتاب به‌صورت خودکار ثبت می‌شوند و برای موارد خسارت یا مفقودی می‌توانید از دکمه «ثبت جریمه / خسارت» استفاده کنید."
           actionLabel="ثبت جریمه / خسارت"
           onAction={openCreateModal}
+          actionHelpId="fines.btn.create"
         />
       ) : (
         <div className={`card-3d overflow-hidden print-clean ${receiptFine ? 'no-print' : ''}`}>
@@ -667,6 +677,7 @@ export function FinesModule({ currentUser }: { currentUser: SessionUser }) {
                               <button
                                 type="button"
                                 onClick={() => openSettleModal(f)}
+                                data-help="fines.action.settle"
                                 className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200/80 rounded-lg hover:bg-emerald-100 cursor-pointer"
                               >
                                 <CheckCircle2 className="w-3.5 h-3.5" />
@@ -676,6 +687,7 @@ export function FinesModule({ currentUser }: { currentUser: SessionUser }) {
                                 <button
                                   type="button"
                                   onClick={() => openWaiveModal(f)}
+                                  data-help="fines.action.waive"
                                   className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-slate-700 bg-slate-100 rounded-lg hover:bg-slate-200 cursor-pointer"
                                 >
                                   <ShieldAlert className="w-3.5 h-3.5" />
@@ -687,6 +699,7 @@ export function FinesModule({ currentUser }: { currentUser: SessionUser }) {
                           <button
                             type="button"
                             onClick={() => setReceiptFine(f)}
+                            data-help="fines.action.receipt"
                             title="چاپ قبض رسمی مالی"
                             className="p-2 text-slate-500 hover:text-blue-600 hover:bg-blue-50 rounded-lg cursor-pointer"
                           >
@@ -707,6 +720,7 @@ export function FinesModule({ currentUser }: { currentUser: SessionUser }) {
       <Modal
         open={Boolean(settleTarget)}
         title="ثبت پرداخت جریمه (کامل یا قسطی)"
+        helpId="modal.fineSettle"
         onClose={() => setSettleTarget(null)}
         maxWidth="max-w-lg"
       >
@@ -741,7 +755,7 @@ export function FinesModule({ currentUser }: { currentUser: SessionUser }) {
               </div>
             )}
 
-            <div>
+            <div data-help="fines.settle.amount">
               <div className="flex items-center justify-between mb-1.5">
                 <label className="text-xs font-bold text-slate-700">مبلغ پرداختی فعلی (افغانی) *</label>
                 <div className="flex items-center gap-1.5">
@@ -749,6 +763,7 @@ export function FinesModule({ currentUser }: { currentUser: SessionUser }) {
                     <button
                       type="button"
                       onClick={() => setPaymentAmount(String(Math.ceil(settleRemaining / 2)))}
+                      data-help="fines.settle.halfBtn"
                       className="px-2 py-0.5 text-[11px] font-semibold text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-md cursor-pointer"
                     >
                       نصف مبلغ
@@ -757,6 +772,7 @@ export function FinesModule({ currentUser }: { currentUser: SessionUser }) {
                   <button
                     type="button"
                     onClick={() => setPaymentAmount(String(settleRemaining))}
+                    data-help="fines.settle.fullBtn"
                     className="px-2 py-0.5 text-[11px] font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 rounded-md cursor-pointer"
                   >
                     تسویه کامل ({formatFaNumber(settleRemaining)})
@@ -781,7 +797,7 @@ export function FinesModule({ currentUser }: { currentUser: SessionUser }) {
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
+              <div data-help="fines.settle.receiptNumber">
                 <label className="block text-xs font-bold text-slate-700 mb-1.5">شماره قبض / رسید صندوق</label>
                 <input
                   type="text"
@@ -792,7 +808,7 @@ export function FinesModule({ currentUser }: { currentUser: SessionUser }) {
                   className="w-full px-3.5 py-2.5 text-sm font-mono-code border border-slate-200 rounded-xl focus:outline-none focus:border-blue-600"
                 />
               </div>
-              <div>
+              <div data-help="fines.settle.notes">
                 <label className="block text-xs font-bold text-slate-700 mb-1.5">توضیحات پرداخت</label>
                 <input
                   type="text"
@@ -808,6 +824,7 @@ export function FinesModule({ currentUser }: { currentUser: SessionUser }) {
               <button
                 type="button"
                 onClick={() => setSettleTarget(null)}
+                data-help="fines.settle.cancel"
                 className="px-4 py-2.5 text-xs font-semibold text-slate-700 bg-slate-100 rounded-xl cursor-pointer"
               >
                 انصراف
@@ -815,6 +832,7 @@ export function FinesModule({ currentUser }: { currentUser: SessionUser }) {
               <button
                 type="submit"
                 disabled={settling}
+                data-help="fines.settle.submit"
                 className="inline-flex items-center gap-1.5 px-5 py-2.5 text-xs font-bold rounded-xl btn-3d-primary disabled:opacity-60 cursor-pointer"
               >
                 <CheckCircle2 className="w-4 h-4" />
@@ -829,6 +847,7 @@ export function FinesModule({ currentUser }: { currentUser: SessionUser }) {
       <Modal
         open={Boolean(waiveTarget)}
         title="بخشودگی جریمه (اختصاصی مدیر کتابخانه)"
+        helpId="modal.fineWaive"
         onClose={() => setWaiveTarget(null)}
         maxWidth="max-w-md"
       >
@@ -849,7 +868,7 @@ export function FinesModule({ currentUser }: { currentUser: SessionUser }) {
               </div>
             )}
 
-            <div>
+            <div data-help="fines.waive.reason">
               <label className="block text-xs font-bold text-slate-700 mb-1.5">علت یا مستند بخشودگی</label>
               <textarea
                 rows={3}
@@ -864,6 +883,7 @@ export function FinesModule({ currentUser }: { currentUser: SessionUser }) {
               <button
                 type="button"
                 onClick={() => setWaiveTarget(null)}
+                data-help="fines.waive.cancel"
                 className="px-4 py-2.5 text-xs font-semibold text-slate-700 bg-slate-100 rounded-xl cursor-pointer"
               >
                 انصراف
@@ -871,6 +891,7 @@ export function FinesModule({ currentUser }: { currentUser: SessionUser }) {
               <button
                 type="submit"
                 disabled={waiving}
+                data-help="fines.waive.submit"
                 className="inline-flex items-center gap-1.5 px-5 py-2.5 text-xs font-bold rounded-xl btn-3d-primary disabled:opacity-60 cursor-pointer"
               >
                 <ShieldAlert className="w-4 h-4" />
@@ -885,6 +906,7 @@ export function FinesModule({ currentUser }: { currentUser: SessionUser }) {
       <Modal
         open={createOpen}
         title="ثبت جریمه خسارت، مفقودی کتاب یا جریمه دستی"
+        helpId="modal.fineCreate"
         onClose={() => setCreateOpen(false)}
       >
         <form onSubmit={handleCreateFine} className="space-y-4">
@@ -895,19 +917,21 @@ export function FinesModule({ currentUser }: { currentUser: SessionUser }) {
           )}
 
           <div className="space-y-2">
-            <label className="block text-xs font-bold text-slate-700">جست‌وجو و انتخاب عضو کتابخانه *</label>
-            <div className="relative">
-              <Search className="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                value={memberSearch}
-                onChange={(e) => setMemberSearch(toEnDigits(e.target.value))}
-                placeholder="نام، کد عضویت یا پوهنځی..."
-                className="w-full pr-9 pl-3 py-2 text-sm bg-slate-50/70 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:border-blue-600"
-              />
+            <div data-help="fines.create.memberSearch" className="space-y-2">
+              <label className="block text-xs font-bold text-slate-700">جست‌وجو و انتخاب عضو کتابخانه *</label>
+              <div className="relative">
+                <Search className="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={memberSearch}
+                  onChange={(e) => setMemberSearch(toEnDigits(e.target.value))}
+                  placeholder="نام، کد عضویت یا پوهنځی..."
+                  className="w-full pr-9 pl-3 py-2 text-sm bg-slate-50/70 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:border-blue-600"
+                />
+              </div>
             </div>
 
-            <div className="max-h-36 overflow-y-auto border border-slate-200/90 rounded-xl divide-y divide-slate-100 bg-white">
+            <div data-help="fines.create.memberPicker" data-help-focus-lock="true" className="max-h-36 overflow-y-auto border border-slate-200/90 rounded-xl divide-y divide-slate-100 bg-white">
               {matchingMembers.length === 0 ? (
                 <div className="p-3 text-xs text-slate-500 text-center">عضوی با این مشخصات یافت نشد.</div>
               ) : (
@@ -941,7 +965,7 @@ export function FinesModule({ currentUser }: { currentUser: SessionUser }) {
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div>
+            <div data-help="fines.create.reason">
               <label className="block text-xs font-bold text-slate-700 mb-1.5">علت جریمه *</label>
               <select
                 required
@@ -958,7 +982,7 @@ export function FinesModule({ currentUser }: { currentUser: SessionUser }) {
               </select>
             </div>
 
-            <div>
+            <div data-help="fines.create.loanSelect">
               <label className="block text-xs font-bold text-slate-700 mb-1.5">اتصال به سابقه امانت (اختیاری)</label>
               <select
                 value={createForm.loan_id}
@@ -975,7 +999,7 @@ export function FinesModule({ currentUser }: { currentUser: SessionUser }) {
               </select>
             </div>
 
-            <div>
+            <div data-help="fines.create.amount">
               <label className="block text-xs font-bold text-slate-700 mb-1.5">مبلغ جریمه (افغانی) *</label>
               <input
                 type="text"
@@ -989,7 +1013,7 @@ export function FinesModule({ currentUser }: { currentUser: SessionUser }) {
               />
             </div>
 
-            <div>
+            <div data-help="fines.create.daysOverdue">
               <label className="block text-xs font-bold text-slate-700 mb-1.5">تعداد روز تاخیر (در صورت تاخیر)</label>
               <input
                 type="text"
@@ -1003,7 +1027,7 @@ export function FinesModule({ currentUser }: { currentUser: SessionUser }) {
             </div>
           </div>
 
-          <div>
+          <div data-help="fines.create.notes">
             <label className="block text-xs font-bold text-slate-700 mb-1.5">شرح جزئیات خسارت یا توضیحات</label>
             <input
               type="text"
@@ -1018,6 +1042,7 @@ export function FinesModule({ currentUser }: { currentUser: SessionUser }) {
             <button
               type="button"
               onClick={() => setCreateOpen(false)}
+              data-help="fines.create.cancel"
               className="px-4 py-2.5 text-xs font-semibold text-slate-700 bg-slate-100 rounded-xl cursor-pointer"
             >
               انصراف
@@ -1025,6 +1050,7 @@ export function FinesModule({ currentUser }: { currentUser: SessionUser }) {
             <button
               type="submit"
               disabled={creating}
+              data-help="fines.create.submit"
               className="inline-flex items-center gap-1.5 px-5 py-2.5 text-xs font-bold rounded-xl btn-3d-primary disabled:opacity-60 cursor-pointer"
             >
               <PlusCircle className="w-4 h-4" />
@@ -1038,6 +1064,7 @@ export function FinesModule({ currentUser }: { currentUser: SessionUser }) {
       <Modal
         open={Boolean(receiptFine)}
         title="قبض رسمی مالی جریمه کتابخانه"
+        helpId="modal.fineReceipt"
         onClose={() => setReceiptFine(null)}
         maxWidth="max-w-lg"
       >
@@ -1102,6 +1129,7 @@ export function FinesModule({ currentUser }: { currentUser: SessionUser }) {
               <button
                 type="button"
                 onClick={() => setReceiptFine(null)}
+                data-help="fines.receipt.close"
                 className="px-4 py-2.5 text-xs font-semibold text-slate-700 bg-slate-100 rounded-xl cursor-pointer"
               >
                 بستن
@@ -1109,6 +1137,7 @@ export function FinesModule({ currentUser }: { currentUser: SessionUser }) {
               <button
                 type="button"
                 onClick={() => window.print()}
+                data-help="fines.receipt.print"
                 className="inline-flex items-center gap-1.5 px-5 py-2.5 text-xs font-bold rounded-xl btn-3d-primary cursor-pointer"
               >
                 <Printer className="w-4 h-4" />

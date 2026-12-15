@@ -4,13 +4,16 @@ import { motion } from 'motion/react';
 import { apiFetch, setAuthToken } from '../../services/api.ts';
 import type { SessionUser } from '../../types/library.ts';
 import { formatShamsiDateTime, toEnDigits, toFaDigits } from '../../utils/format.ts';
+import { HelpToggleButton } from '../common/LiveHelpSystem.tsx';
 
 export function LoginView({
   needsSetup,
   onAuthenticated,
+  onHelpContextChange,
 }: {
   needsSetup: boolean;
   onAuthenticated: (user: SessionUser) => void;
+  onHelpContextChange?: (contextKey: string) => void;
 }) {
   const [loginTab, setLoginTab] = useState<'manager' | 'staff'>('manager');
   const [recoveryMode, setRecoveryMode] = useState(false);
@@ -59,6 +62,19 @@ export function LoginView({
 
     return () => window.clearInterval(timer);
   }, [emergencyHint]);
+
+  useEffect(() => {
+    if (!onHelpContextChange) return;
+    if (recoveryMode) {
+      onHelpContextChange('auth.recovery');
+    } else if (needsSetup) {
+      onHelpContextChange('auth.setup');
+    } else if (loginTab === 'staff') {
+      onHelpContextChange('auth.login.staff');
+    } else {
+      onHelpContextChange('auth.login.manager');
+    }
+  }, [needsSetup, recoveryMode, loginTab, onHelpContextChange]);
 
   function handleTabSwitch(tab: 'manager' | 'staff') {
     setLoginTab(tab);
@@ -169,6 +185,9 @@ export function LoginView({
 
   return (
     <div className="min-h-screen bg-[#F3F6FA] flex items-center justify-center p-4">
+      <div className="fixed top-5 left-5 z-40">
+        <HelpToggleButton />
+      </div>
       <motion.div
         initial={{ opacity: 0, y: 14, scale: 0.98 }}
         animate={{ opacity: 1, y: 0, scale: 1 }}
@@ -200,6 +219,7 @@ export function LoginView({
           <div className="grid grid-cols-2 gap-1.5 p-1 bg-slate-100/90 border border-slate-200/70 rounded-2xl mb-6">
             <button
               type="button"
+              data-help="login.tab.manager"
               onClick={() => handleTabSwitch('manager')}
               className={`flex items-center justify-center gap-2 py-2.5 text-xs font-bold rounded-xl transition-all cursor-pointer ${
                 loginTab === 'manager'
@@ -212,6 +232,7 @@ export function LoginView({
             </button>
             <button
               type="button"
+              data-help="login.tab.staff"
               onClick={() => handleTabSwitch('staff')}
               className={`flex items-center justify-center gap-2 py-2.5 text-xs font-bold rounded-xl transition-all cursor-pointer ${
                 loginTab === 'staff'
@@ -305,7 +326,7 @@ export function LoginView({
                 </div>
               )}
 
-              <div>
+              <div data-help="login.recovery.masterKey">
                 <label className="block text-xs font-bold text-slate-700 mb-1.5">شاه‌کلید بازیابی</label>
                 <input
                   type="text"
@@ -318,7 +339,7 @@ export function LoginView({
                 />
               </div>
 
-              <div>
+              <div data-help="login.recovery.newPassword">
                 <label className="block text-xs font-bold text-slate-700 mb-1.5">رمز عبور جدید (حداقل ۶ کاراکتر)</label>
                 <div className="relative">
                   <input
@@ -332,6 +353,7 @@ export function LoginView({
                   />
                   <button
                     type="button"
+                    data-help="security.toggleShow"
                     onClick={() => setShowPassword((v) => !v)}
                     className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
                     aria-label={showPassword ? 'مخفی کردن رمز' : 'نمایش رمز'}
@@ -341,7 +363,7 @@ export function LoginView({
                 </div>
               </div>
 
-              <div>
+              <div data-help="login.recovery.confirmPassword">
                 <label className="block text-xs font-bold text-slate-700 mb-1.5">تکرار رمز عبور جدید</label>
                 <input
                   type={showPassword ? 'text' : 'password'}
@@ -357,6 +379,7 @@ export function LoginView({
               <button
                 type="submit"
                 disabled={loading}
+                data-help="login.recovery.submit"
                 className="w-full flex items-center justify-center gap-2 py-3 px-4 text-sm font-bold rounded-xl btn-3d-primary disabled:opacity-60 cursor-pointer mt-2"
               >
                 <ShieldAlert className="w-4 h-4" />
@@ -365,6 +388,7 @@ export function LoginView({
 
               <button
                 type="button"
+                data-help="login.recovery.back"
                 onClick={() => {
                   setRecoveryMode(false);
                   setEmergencyHint(null);
@@ -380,7 +404,7 @@ export function LoginView({
           ) : (
             <>
               {needsSetup && (
-                <div>
+                <div data-help="login.form.fullName">
                   <label className="block text-xs font-bold text-slate-700 mb-1.5">نام و تخلص مدیر</label>
                   <input
                     type="text"
@@ -393,7 +417,7 @@ export function LoginView({
                 </div>
               )}
 
-              <div>
+              <div data-help="login.form.username">
                 <label className="block text-xs font-bold text-slate-700 mb-1.5">نام کاربری</label>
                 <input
                   type="text"
@@ -406,7 +430,7 @@ export function LoginView({
                 />
               </div>
 
-              <div>
+              <div data-help="login.form.password">
                 <label className="block text-xs font-bold text-slate-700 mb-1.5">رمز عبور</label>
                 <div className="relative">
                   <input
@@ -420,6 +444,7 @@ export function LoginView({
                   />
                   <button
                     type="button"
+                    data-help="security.toggleShow"
                     onClick={() => setShowPassword((v) => !v)}
                     className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
                     aria-label={showPassword ? 'مخفی کردن رمز' : 'نمایش رمز'}
@@ -430,7 +455,7 @@ export function LoginView({
               </div>
 
               {needsSetup && (
-                <div>
+                <div data-help="login.form.confirmPassword">
                   <label className="block text-xs font-bold text-slate-700 mb-1.5">تکرار رمز عبور</label>
                   <input
                     type={showPassword ? 'text' : 'password'}
@@ -447,6 +472,7 @@ export function LoginView({
               <button
                 type="submit"
                 disabled={loading}
+                data-help={needsSetup ? 'login.setup.submit' : 'login.form.submit'}
                 className="w-full flex items-center justify-center gap-2 py-3 px-4 text-sm font-bold rounded-xl btn-3d-primary disabled:opacity-60 cursor-pointer mt-2"
               >
                 <Lock className="w-4 h-4" />
@@ -462,6 +488,7 @@ export function LoginView({
               {!needsSetup && loginTab === 'manager' && (
                 <button
                   type="button"
+                  data-help="login.btn.forgot"
                   onClick={() => {
                     setRecoveryMode(true);
                     setError('');

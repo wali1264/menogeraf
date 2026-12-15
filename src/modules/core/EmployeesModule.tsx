@@ -152,9 +152,9 @@ export function EmployeesModule({ currentUser }: { currentUser: SessionUser }) {
 
       {/* 3D Summary Strip */}
       <div className="no-print grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <MiniStatCard label="کل پرسنل" value={stats.total} icon={Users} tone="blue" />
-        <MiniStatCard label="همکاران فعال" value={stats.active} icon={UserCheck} tone="emerald" />
-        <MiniStatCard label="دارای حساب کاربری" value={stats.withAccount} icon={KeyRound} tone="indigo" />
+        <MiniStatCard label="کل پرسنل" value={stats.total} icon={Users} tone="blue" helpId="employees.stat.total" />
+        <MiniStatCard label="همکاران فعال" value={stats.active} icon={UserCheck} tone="emerald" helpId="employees.stat.active" />
+        <MiniStatCard label="دارای حساب کاربری" value={stats.withAccount} icon={KeyRound} tone="indigo" helpId="employees.stat.withAccount" />
       </div>
 
       {/* Minimal Search + Action Toolbar */}
@@ -163,6 +163,7 @@ export function EmployeesModule({ currentUser }: { currentUser: SessionUser }) {
           <Search className="w-4 h-4 text-slate-400 absolute right-3.5 top-1/2 -translate-y-1/2" />
           <input
             type="text"
+            data-help="employees.search"
             value={search}
             onChange={(e) => setSearch(toEnDigits(e.target.value))}
             placeholder="جست‌وجوی سریع نام، کد پرسنلی یا وظیفه..."
@@ -176,6 +177,7 @@ export function EmployeesModule({ currentUser }: { currentUser: SessionUser }) {
           {isManager && (
             <button
               type="button"
+              data-help="employees.btn.create"
               onClick={openCreate}
               className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-bold rounded-xl btn-3d-primary cursor-pointer whitespace-nowrap"
             >
@@ -200,6 +202,7 @@ export function EmployeesModule({ currentUser }: { currentUser: SessionUser }) {
           description="عبارت جست‌وجو را تغییر دهید یا از دکمه «ثبت کارمند» برای ایجاد پرونده پرسنلی جدید استفاده کنید."
           actionLabel={isManager ? 'ثبت کارمند' : undefined}
           onAction={isManager ? openCreate : undefined}
+          actionHelpId="employees.btn.create"
         />
       ) : (
         <div className="card-3d overflow-hidden print-clean">
@@ -271,6 +274,7 @@ export function EmployeesModule({ currentUser }: { currentUser: SessionUser }) {
                         <div className="flex items-center justify-end gap-1.5">
                           <button
                             type="button"
+                            data-help="employees.action.edit"
                             onClick={() => openEdit(emp)}
                             title="ویرایش"
                             className="p-2 text-slate-500 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors cursor-pointer"
@@ -280,6 +284,7 @@ export function EmployeesModule({ currentUser }: { currentUser: SessionUser }) {
                           {emp.id !== currentUser.id && (
                             <button
                               type="button"
+                              data-help="employees.action.delete"
                               onClick={() => handleDelete(emp.id)}
                               title="حذف"
                               className="p-2 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer"
@@ -302,6 +307,7 @@ export function EmployeesModule({ currentUser }: { currentUser: SessionUser }) {
         open={modalOpen}
         title={editing ? `ویرایش پرونده: ${editing.full_name}` : 'ثبت کارمند جدید'}
         onClose={() => setModalOpen(false)}
+        helpId="modal.employeeForm"
       >
         <form onSubmit={handleSave} className="space-y-4">
           {formError && (
@@ -311,7 +317,7 @@ export function EmployeesModule({ currentUser }: { currentUser: SessionUser }) {
           )}
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div>
+            <div data-help="employees.form.code">
               <label className="block text-xs font-bold text-slate-700 mb-1.5">کد پرسنلی *</label>
               <input
                 type="text"
@@ -323,7 +329,7 @@ export function EmployeesModule({ currentUser }: { currentUser: SessionUser }) {
               />
             </div>
 
-            <div>
+            <div data-help="employees.form.fullName">
               <label className="block text-xs font-bold text-slate-700 mb-1.5">نام و تخلص *</label>
               <input
                 type="text"
@@ -334,7 +340,7 @@ export function EmployeesModule({ currentUser }: { currentUser: SessionUser }) {
               />
             </div>
 
-            <div>
+            <div data-help="employees.form.position">
               <label className="block text-xs font-bold text-slate-700 mb-1.5">عنوان وظیفه *</label>
               <input
                 type="text"
@@ -345,7 +351,7 @@ export function EmployeesModule({ currentUser }: { currentUser: SessionUser }) {
               />
             </div>
 
-            <div>
+            <div data-help="employees.form.department">
               <label className="block text-xs font-bold text-slate-700 mb-1.5">بخش مربوطه</label>
               <input
                 type="text"
@@ -356,7 +362,7 @@ export function EmployeesModule({ currentUser }: { currentUser: SessionUser }) {
               />
             </div>
 
-            <div>
+            <div data-help="employees.form.phone">
               <label className="block text-xs font-bold text-slate-700 mb-1.5">شماره تماس</label>
               <input
                 type="text"
@@ -367,7 +373,7 @@ export function EmployeesModule({ currentUser }: { currentUser: SessionUser }) {
               />
             </div>
 
-            <div>
+            <div data-help="employees.form.email">
               <label className="block text-xs font-bold text-slate-700 mb-1.5">ایمیل (اختیاری)</label>
               <input
                 type="email"
@@ -379,7 +385,7 @@ export function EmployeesModule({ currentUser }: { currentUser: SessionUser }) {
               />
             </div>
 
-            <div>
+            <div data-help="employees.form.hireDate">
               <label className="block text-xs font-bold text-slate-700 mb-1.5">
                 تاریخ شروع به کار {editing ? '*' : '(اختیاری)'}
               </label>
@@ -402,7 +408,7 @@ export function EmployeesModule({ currentUser }: { currentUser: SessionUser }) {
               )}
             </div>
 
-            <div>
+            <div data-help="employees.form.role">
               <label className="block text-xs font-bold text-slate-700 mb-1.5">سطح دسترسی</label>
               <select
                 value={form.role}
@@ -415,7 +421,7 @@ export function EmployeesModule({ currentUser }: { currentUser: SessionUser }) {
               </select>
             </div>
 
-            <div>
+            <div data-help="employees.form.username">
               <label className="block text-xs font-bold text-slate-700 mb-1.5">نام کاربری ورود (اختیاری)</label>
               <input
                 type="text"
@@ -432,7 +438,7 @@ export function EmployeesModule({ currentUser }: { currentUser: SessionUser }) {
               )}
             </div>
 
-            <div>
+            <div data-help="employees.form.password">
               <label className="block text-xs font-bold text-slate-700 mb-1.5">
                 {editing ? 'رمز عبور جدید (در صورت عدم تغییر خالی بگذارید)' : 'رمز عبور حساب (حداقل ۶ کاراکتر)'}
               </label>
@@ -447,7 +453,7 @@ export function EmployeesModule({ currentUser }: { currentUser: SessionUser }) {
             </div>
 
             {editing && (
-              <div className="md:col-span-2 flex items-center gap-2 pt-1">
+              <div data-help="employees.form.isActive" className="md:col-span-2 flex items-center gap-2 pt-1">
                 <input
                   id="emp-active"
                   type="checkbox"
@@ -465,6 +471,7 @@ export function EmployeesModule({ currentUser }: { currentUser: SessionUser }) {
           <div className="flex items-center justify-end gap-2.5 pt-4 border-t border-slate-100">
             <button
               type="button"
+              data-help="employees.form.cancel"
               onClick={() => setModalOpen(false)}
               className="px-4 py-2.5 text-xs font-semibold text-slate-700 bg-slate-100 rounded-xl hover:bg-slate-200 cursor-pointer"
             >
@@ -473,6 +480,7 @@ export function EmployeesModule({ currentUser }: { currentUser: SessionUser }) {
             <button
               type="submit"
               disabled={saving}
+              data-help="employees.form.submit"
               className="px-5 py-2.5 text-xs font-bold rounded-xl btn-3d-primary disabled:opacity-60 cursor-pointer"
             >
               {saving ? 'در حال ذخیره...' : 'ذخیره اطلاعات'}

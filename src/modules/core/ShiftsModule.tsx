@@ -196,6 +196,7 @@ export function ShiftsModule({ currentUser }: { currentUser: SessionUser }) {
           value={stats.total}
           icon={CalendarClock}
           tone="blue"
+          helpId="shifts.stat.total"
           active={statusFilter === 'همه'}
           onClick={() => setStatusFilter('همه')}
         />
@@ -204,6 +205,7 @@ export function ShiftsModule({ currentUser }: { currentUser: SessionUser }) {
           value={stats.running}
           icon={PlayCircle}
           tone="indigo"
+          helpId="shifts.stat.running"
           active={statusFilter === 'در حال اجرا'}
           onClick={() => setStatusFilter('در حال اجرا')}
         />
@@ -212,6 +214,7 @@ export function ShiftsModule({ currentUser }: { currentUser: SessionUser }) {
           value={stats.planned}
           icon={Clock}
           tone="amber"
+          helpId="shifts.stat.planned"
           active={statusFilter === 'برنامه‌ریزی‌شده'}
           onClick={() => setStatusFilter('برنامه‌ریزی‌شده')}
         />
@@ -220,6 +223,7 @@ export function ShiftsModule({ currentUser }: { currentUser: SessionUser }) {
           value={stats.done}
           icon={CheckCircle2}
           tone="emerald"
+          helpId="shifts.stat.done"
           active={statusFilter === 'تکمیل‌شده'}
           onClick={() => setStatusFilter('تکمیل‌شده')}
         />
@@ -231,6 +235,7 @@ export function ShiftsModule({ currentUser }: { currentUser: SessionUser }) {
           <Search className="w-4 h-4 text-slate-400 absolute right-3.5 top-1/2 -translate-y-1/2" />
           <input
             type="text"
+            data-help="shifts.search"
             value={search}
             onChange={(e) => setSearch(toEnDigits(e.target.value))}
             placeholder="جست‌وجوی سریع همکار، سالن یا نوبت کاری..."
@@ -242,6 +247,7 @@ export function ShiftsModule({ currentUser }: { currentUser: SessionUser }) {
           {statusFilter !== 'همه' && (
             <button
               type="button"
+              data-help="shifts.resetFilter"
               onClick={() => setStatusFilter('همه')}
               className="px-3 py-2.5 text-xs font-semibold text-slate-600 bg-slate-100 rounded-xl hover:bg-slate-200 cursor-pointer"
             >
@@ -252,6 +258,7 @@ export function ShiftsModule({ currentUser }: { currentUser: SessionUser }) {
           {isManager && (
             <button
               type="button"
+              data-help="shifts.btn.create"
               onClick={openNewShift}
               className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-bold rounded-xl btn-3d-primary cursor-pointer whitespace-nowrap"
             >
@@ -276,6 +283,7 @@ export function ShiftsModule({ currentUser }: { currentUser: SessionUser }) {
           description="برنامه شیفت‌های صبح و بعدازظهر کارمندان را تعریف کنید."
           actionLabel={isManager ? 'تعیین شیفت جدید' : undefined}
           onAction={isManager ? openNewShift : undefined}
+          actionHelpId="shifts.btn.create"
         />
       ) : (
         <div className="card-3d overflow-hidden print-clean">
@@ -320,6 +328,7 @@ export function ShiftsModule({ currentUser }: { currentUser: SessionUser }) {
                           <>
                             <button
                               type="button"
+                              data-help="shifts.action.start"
                               onClick={() => updateStatus(s.id, 'در حال اجرا')}
                               className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-blue-700 bg-blue-50 border border-blue-200/80 rounded-lg hover:bg-blue-100 cursor-pointer"
                             >
@@ -329,6 +338,7 @@ export function ShiftsModule({ currentUser }: { currentUser: SessionUser }) {
                             {isManager && (
                               <button
                                 type="button"
+                                data-help="shifts.action.absent"
                                 onClick={() => updateStatus(s.id, 'غایب')}
                                 title="ثبت غیبت"
                                 className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-rose-700 bg-rose-50 border border-rose-200/80 rounded-lg hover:bg-rose-100 cursor-pointer"
@@ -342,6 +352,7 @@ export function ShiftsModule({ currentUser }: { currentUser: SessionUser }) {
                         {s.status === 'در حال اجرا' && (
                           <button
                             type="button"
+                            data-help="shifts.action.finish"
                             onClick={() => updateStatus(s.id, 'تکمیل‌شده')}
                             className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200/80 rounded-lg hover:bg-emerald-100 cursor-pointer"
                           >
@@ -353,6 +364,7 @@ export function ShiftsModule({ currentUser }: { currentUser: SessionUser }) {
                           <>
                             <button
                               type="button"
+                              data-help="shifts.action.edit"
                               onClick={() => openEditShift(s)}
                               title="ویرایش شیفت"
                               className="p-2 text-slate-500 hover:text-blue-600 hover:bg-blue-50 rounded-lg cursor-pointer"
@@ -361,6 +373,7 @@ export function ShiftsModule({ currentUser }: { currentUser: SessionUser }) {
                             </button>
                             <button
                               type="button"
+                              data-help="shifts.action.delete"
                               onClick={() => handleDelete(s.id)}
                               title="حذف"
                               className="p-2 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg cursor-pointer"
@@ -383,6 +396,7 @@ export function ShiftsModule({ currentUser }: { currentUser: SessionUser }) {
         open={modalOpen}
         title={editingShift ? `ویرایش شیفت کاری: ${editingShift.employee_name}` : 'برنامه‌ریزی شیفت کاری'}
         onClose={() => setModalOpen(false)}
+        helpId="modal.shiftForm"
       >
         <form onSubmit={handleSaveShift} className="space-y-4">
           {formError && (
@@ -392,7 +406,7 @@ export function ShiftsModule({ currentUser }: { currentUser: SessionUser }) {
           )}
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div className="md:col-span-2">
+            <div className="md:col-span-2" data-help="shifts.form.employee">
               <label className="block text-xs font-bold text-slate-700 mb-1.5">کارمند مسئول *</label>
               <select
                 required
@@ -412,7 +426,7 @@ export function ShiftsModule({ currentUser }: { currentUser: SessionUser }) {
               </select>
             </div>
 
-            <div>
+            <div data-help="shifts.form.date">
               <label className="block text-xs font-bold text-slate-700 mb-1.5">تاریخ شیفت *</label>
               <input
                 type="date"
@@ -429,7 +443,7 @@ export function ShiftsModule({ currentUser }: { currentUser: SessionUser }) {
               )}
             </div>
 
-            <div>
+            <div data-help="shifts.form.type">
               <label className="block text-xs font-bold text-slate-700 mb-1.5">نوع نوبت</label>
               <select
                 value={form.shift_type}
@@ -442,7 +456,7 @@ export function ShiftsModule({ currentUser }: { currentUser: SessionUser }) {
               </select>
             </div>
 
-            <div>
+            <div data-help="shifts.form.startTime">
               <label className="block text-xs font-bold text-slate-700 mb-1.5">ساعت شروع *</label>
               <input
                 type="time"
@@ -454,7 +468,7 @@ export function ShiftsModule({ currentUser }: { currentUser: SessionUser }) {
               />
             </div>
 
-            <div>
+            <div data-help="shifts.form.endTime">
               <label className="block text-xs font-bold text-slate-700 mb-1.5">ساعت پایان *</label>
               <input
                 type="time"
@@ -466,7 +480,7 @@ export function ShiftsModule({ currentUser }: { currentUser: SessionUser }) {
               />
             </div>
 
-            <div className="md:col-span-2">
+            <div className="md:col-span-2" data-help="shifts.form.hall">
               <label className="block text-xs font-bold text-slate-700 mb-1.5">محل استقرار / سالن</label>
               <input
                 type="text"
@@ -478,7 +492,7 @@ export function ShiftsModule({ currentUser }: { currentUser: SessionUser }) {
             </div>
 
             {editingShift && (
-              <div className="md:col-span-2">
+              <div className="md:col-span-2" data-help="shifts.form.status">
                 <label className="block text-xs font-bold text-slate-700 mb-1.5">وضعیت شیفت</label>
                 <select
                   value={form.status}
@@ -493,7 +507,7 @@ export function ShiftsModule({ currentUser }: { currentUser: SessionUser }) {
               </div>
             )}
 
-            <div className="md:col-span-2">
+            <div className="md:col-span-2" data-help="shifts.form.notes">
               <label className="block text-xs font-bold text-slate-700 mb-1.5">یادداشت</label>
               <input
                 type="text"
@@ -507,6 +521,7 @@ export function ShiftsModule({ currentUser }: { currentUser: SessionUser }) {
           <div className="flex items-center justify-end gap-2.5 pt-4 border-t border-slate-100">
             <button
               type="button"
+              data-help="shifts.form.cancel"
               onClick={() => setModalOpen(false)}
               className="px-4 py-2.5 text-xs font-semibold text-slate-700 bg-slate-100 rounded-xl hover:bg-slate-200 cursor-pointer"
             >
@@ -515,6 +530,7 @@ export function ShiftsModule({ currentUser }: { currentUser: SessionUser }) {
             <button
               type="submit"
               disabled={saving}
+              data-help="shifts.form.submit"
               className="px-5 py-2.5 text-xs font-bold rounded-xl btn-3d-primary disabled:opacity-60 cursor-pointer"
             >
               {saving ? 'در حال ذخیره...' : editingShift ? 'ذخیره تغییرات' : 'ثبت شیفت'}

@@ -565,6 +565,7 @@ export function LoansModule({
           tone="blue"
           active={statusFilter === 'همه'}
           onClick={() => setStatusFilter('همه')}
+          helpId="loans.stat.total"
         />
         <MiniStatCard
           label="در دست امانت"
@@ -573,6 +574,7 @@ export function LoansModule({
           tone="indigo"
           active={statusFilter === 'فعال'}
           onClick={() => setStatusFilter('فعال')}
+          helpId="loans.stat.active"
         />
         <MiniStatCard
           label="دارای تاخیر"
@@ -581,6 +583,7 @@ export function LoansModule({
           tone="rose"
           active={statusFilter === 'تاخیردار'}
           onClick={() => setStatusFilter('تاخیردار')}
+          helpId="loans.stat.overdue"
         />
         <MiniStatCard
           label="برگشت‌داده‌شده"
@@ -589,6 +592,7 @@ export function LoansModule({
           tone="emerald"
           active={statusFilter === 'برگشت‌داده‌شده'}
           onClick={() => setStatusFilter('برگشت‌داده‌شده')}
+          helpId="loans.stat.returned"
         />
       </div>
 
@@ -612,11 +616,13 @@ export function LoansModule({
               value={scanCode}
               onChange={(e) => setScanCode(toEnDigits(e.target.value))}
               placeholder="بارکد کتاب را اسکن یا وارد کنید و Enter بزنید..."
+              data-help="loans.scan.input"
               className="flex-1 px-3.5 py-2.5 text-sm font-mono-code bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
             />
             <button
               type="submit"
               disabled={scanning || !scanCode.trim()}
+              data-help="loans.scan.submit"
               className="px-4 py-2.5 text-xs font-bold text-blue-700 bg-blue-50 border border-blue-200/90 rounded-xl hover:bg-blue-100 disabled:opacity-50 cursor-pointer whitespace-nowrap"
             >
               {scanning ? 'در حال بررسی...' : 'بررسی بارکد'}
@@ -646,6 +652,7 @@ export function LoansModule({
                     <button
                       type="button"
                       onClick={() => openNewLoan(scanResult.book)}
+                      data-help="loans.scan.issueFree"
                       className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold rounded-lg btn-3d-primary cursor-pointer"
                     >
                       <PlusCircle className="w-3.5 h-3.5" />
@@ -655,6 +662,7 @@ export function LoansModule({
                   <button
                     type="button"
                     onClick={() => setScanResult(null)}
+                    data-help="loans.scan.close"
                     className="px-2.5 py-1.5 text-xs font-semibold text-slate-500 hover:text-slate-800 cursor-pointer"
                   >
                     بستن
@@ -684,6 +692,7 @@ export function LoansModule({
                       <button
                         type="button"
                         onClick={() => openReturnPreview(al)}
+                        data-help="loans.scan.returnBtn"
                         className="inline-flex items-center gap-1 px-3 py-1.5 font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg hover:bg-emerald-100 cursor-pointer shrink-0"
                       >
                         <RotateCcw className="w-3.5 h-3.5" />
@@ -712,6 +721,7 @@ export function LoansModule({
               value={search}
               onChange={(e) => setSearch(toEnDigits(e.target.value))}
               placeholder="جست‌وجوی سریع بارکد کتاب، عنوان، نام عضو یا کد محصلی..."
+              data-help="loans.search"
               className="w-full pr-10 pl-4 py-2.5 text-sm bg-slate-50/80 border border-slate-200/80 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600 transition-all"
             />
           </div>
@@ -719,6 +729,7 @@ export function LoansModule({
           <select
             value={facultyFilter}
             onChange={(e) => setFacultyFilter(e.target.value)}
+            data-help="loans.facultyFilter"
             className="px-3.5 py-2.5 text-sm font-medium bg-white border border-slate-200 rounded-xl focus:outline-none focus:border-blue-600"
           >
             <option value="همه">همه پوهنځی‌ها</option>
@@ -739,6 +750,7 @@ export function LoansModule({
                 setFacultyFilter('همه');
                 setSearch('');
               }}
+              data-help="loans.resetFilter"
               className="px-3 py-2.5 text-xs font-semibold text-slate-600 bg-slate-100 rounded-xl hover:bg-slate-200 cursor-pointer"
             >
               پاک‌کردن فیلترها
@@ -748,6 +760,7 @@ export function LoansModule({
           <button
             type="button"
             onClick={() => openNewLoan()}
+            data-help="loans.btn.create"
             className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-bold rounded-xl btn-3d-primary cursor-pointer whitespace-nowrap"
           >
             <PlusCircle className="w-4 h-4" />
@@ -766,6 +779,7 @@ export function LoansModule({
             <button
               type="button"
               onClick={() => setReceiptLoan(lastReceiptCandidate)}
+              data-help="loans.notice.receiptBtn"
               className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-blue-700 bg-white border border-blue-200 rounded-lg hover:bg-blue-100/60 cursor-pointer shrink-0"
             >
               <Printer className="w-3.5 h-3.5" />
@@ -789,6 +803,7 @@ export function LoansModule({
           description="از دکمه «ثبت امانت جدید» یا کادر «اسکن سریع» کتاب را به اعضای فعال تحویل دهید."
           actionLabel="ثبت امانت جدید"
           onAction={() => openNewLoan()}
+          actionHelpId="loans.btn.create"
         />
       ) : (
         <div className={`card-3d overflow-hidden print-clean ${receiptLoan ? 'no-print' : ''}`}>
@@ -866,6 +881,7 @@ export function LoansModule({
                                 type="button"
                                 onClick={() => openReturnPreview(l)}
                                 disabled={loadingPreview}
+                                data-help="loans.action.return"
                                 className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200/80 rounded-lg hover:bg-emerald-100 cursor-pointer"
                               >
                                 <RotateCcw className="w-3.5 h-3.5" />
@@ -875,6 +891,7 @@ export function LoansModule({
                                 type="button"
                                 onClick={() => handleRenew(l)}
                                 disabled={hasQueue || isOverdue}
+                                data-help="loans.action.renew"
                                 title={
                                   isOverdue
                                     ? 'امانت تاخیردار قابل تمدید نیست؛ ابتدا کتاب را برگشت داده و جریمه را تسویه کنید'
@@ -892,6 +909,7 @@ export function LoansModule({
                           <button
                             type="button"
                             onClick={() => setReceiptLoan(l)}
+                            data-help="loans.action.receipt"
                             title="چاپ رسید امانت / بازگشت"
                             className="p-2 text-slate-500 hover:text-blue-600 hover:bg-blue-50 rounded-lg cursor-pointer"
                           >
@@ -912,6 +930,7 @@ export function LoansModule({
       <Modal
         open={modalOpen}
         title="ثبت امانت کتاب (پشتیبانی از بارکدخوان)"
+        helpId="modal.loanForm"
         onClose={() => {
           setModalOpen(false);
           setReservationContext(null);
@@ -936,6 +955,7 @@ export function LoansModule({
                     type="button"
                     onClick={handleQuickRegisterReservationMember}
                     disabled={quickRegisteringMember}
+                    data-help="loans.form.quickRegisterMember"
                     className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 rounded-lg cursor-pointer"
                   >
                     <UserPlus className="w-3.5 h-3.5" />
@@ -953,7 +973,7 @@ export function LoansModule({
           )}
 
           {/* Book Barcode + Select */}
-          <div>
+          <div data-help="loans.form.bookSelect">
             <label className="block text-xs font-bold text-slate-700 mb-1.5">اسکن بارکد کتاب یا انتخاب از لیست *</label>
             <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
               <input
@@ -966,6 +986,7 @@ export function LoansModule({
                   setForm({ ...form, barcode: code, book_id: matched ? String(matched.id) : '' });
                 }}
                 placeholder="بارکد کتاب"
+                data-help="loans.form.barcode"
                 className="px-3.5 py-2.5 text-sm font-mono-code border border-slate-200 rounded-xl focus:outline-none focus:border-blue-600"
               />
               <select
@@ -975,6 +996,7 @@ export function LoansModule({
                   const matched = books.find((b) => String(b.id) === e.target.value);
                   setForm({ ...form, book_id: e.target.value, barcode: matched ? matched.barcode : form.barcode });
                 }}
+                data-help="loans.form.bookSelect"
                 className="md:col-span-2 px-3.5 py-2.5 text-sm border border-slate-200 rounded-xl focus:outline-none focus:border-blue-600"
               >
                 <option value="">انتخاب کتاب...</option>
@@ -1011,19 +1033,21 @@ export function LoansModule({
 
           {/* Live Searchable Member Picker */}
           <div className="space-y-2">
-            <label className="block text-xs font-bold text-slate-700">جست‌وجو و انتخاب عضو امانت‌گیرنده *</label>
-            <div className="relative">
-              <Search className="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                value={memberSearch}
-                onChange={(e) => setMemberSearch(toEnDigits(e.target.value))}
-                placeholder="نام، کد محصلی یا شماره تماس عضو..."
-                className="w-full pr-9 pl-3 py-2 text-sm bg-slate-50/70 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:border-blue-600"
-              />
+            <div data-help="loans.form.memberSearch" className="space-y-2">
+              <label className="block text-xs font-bold text-slate-700">جست‌وجو و انتخاب عضو امانت‌گیرنده *</label>
+              <div className="relative">
+                <Search className="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={memberSearch}
+                  onChange={(e) => setMemberSearch(toEnDigits(e.target.value))}
+                  placeholder="نام، کد محصلی یا شماره تماس عضو..."
+                  className="w-full pr-9 pl-3 py-2 text-sm bg-slate-50/70 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:border-blue-600"
+                />
+              </div>
             </div>
 
-            <div className="max-h-36 overflow-y-auto border border-slate-200/90 rounded-xl divide-y divide-slate-100 bg-white">
+            <div data-help="loans.form.memberPicker" data-help-focus-lock="true" className="max-h-36 overflow-y-auto border border-slate-200/90 rounded-xl divide-y divide-slate-100 bg-white">
               {matchingMembers.length === 0 ? (
                 <div className="p-3 text-xs text-slate-500 text-center">
                   عضو فعالی با این مشخصات یافت نشد.
@@ -1113,7 +1137,7 @@ export function LoansModule({
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div>
+            <div data-help="loans.form.loanDays">
               <label className="block text-xs font-bold text-slate-700 mb-1.5">
                 مدت امانت (روز · پیش‌فرض سامانه: {toFaDigits(policy.max_loan_days)})
               </label>
@@ -1131,7 +1155,7 @@ export function LoansModule({
               </div>
             </div>
 
-            <div>
+            <div data-help="loans.form.notes">
               <label className="block text-xs font-bold text-slate-700 mb-1.5">یادداشت</label>
               <input
                 type="text"
@@ -1150,6 +1174,7 @@ export function LoansModule({
                 setModalOpen(false);
                 setReservationContext(null);
               }}
+              data-help="loans.form.cancel"
               className="px-4 py-2.5 text-xs font-semibold text-slate-700 bg-slate-100 rounded-xl cursor-pointer"
             >
               انصراف
@@ -1157,6 +1182,7 @@ export function LoansModule({
             <button
               type="submit"
               disabled={saving || memberExpired || memberSuspended || memberQuotaFull || duplicateActiveLoan}
+              data-help="loans.form.submit"
               className="inline-flex items-center gap-1.5 px-5 py-2.5 text-xs font-bold rounded-xl btn-3d-primary disabled:opacity-50 cursor-pointer"
             >
               <ArrowRightLeft className="w-3.5 h-3.5" />
@@ -1170,6 +1196,7 @@ export function LoansModule({
       <Modal
         open={Boolean(returnPreview)}
         title="بررسی و تایید بازگشت کتاب"
+        helpId="modal.loanReturnPreview"
         onClose={() => setReturnPreview(null)}
         maxWidth="max-w-lg"
       >
@@ -1225,6 +1252,7 @@ export function LoansModule({
               <button
                 type="button"
                 onClick={() => setReturnPreview(null)}
+                data-help="loans.returnPreview.cancel"
                 className="px-4 py-2.5 text-xs font-semibold text-slate-700 bg-slate-100 rounded-xl cursor-pointer"
               >
                 انصراف
@@ -1233,6 +1261,7 @@ export function LoansModule({
                 type="button"
                 onClick={confirmReturn}
                 disabled={confirmingReturn}
+                data-help="loans.returnPreview.confirm"
                 className="inline-flex items-center gap-1.5 px-5 py-2.5 text-xs font-bold rounded-xl btn-3d-primary disabled:opacity-60 cursor-pointer"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
@@ -1247,6 +1276,7 @@ export function LoansModule({
       <Modal
         open={Boolean(receiptLoan)}
         title="رسید رسمی امانت / بازگشت کتاب"
+        helpId="modal.loanReceipt"
         onClose={() => setReceiptLoan(null)}
         maxWidth="max-w-lg"
       >
@@ -1319,6 +1349,7 @@ export function LoansModule({
               <button
                 type="button"
                 onClick={() => setReceiptLoan(null)}
+                data-help="loans.receipt.close"
                 className="px-4 py-2.5 text-xs font-semibold text-slate-700 bg-slate-100 rounded-xl cursor-pointer"
               >
                 بستن
@@ -1326,6 +1357,7 @@ export function LoansModule({
               <button
                 type="button"
                 onClick={() => window.print()}
+                data-help="loans.receipt.print"
                 className="inline-flex items-center gap-1.5 px-5 py-2.5 text-xs font-bold rounded-xl btn-3d-primary cursor-pointer"
               >
                 <Printer className="w-4 h-4" />

@@ -223,6 +223,7 @@ export function ReservationsModule({
           value={counts.total}
           icon={Layers}
           tone="blue"
+          helpId="reservations.stat.total"
           active={statusFilter === 'همه'}
           onClick={() => setStatusFilter('همه')}
         />
@@ -231,6 +232,7 @@ export function ReservationsModule({
           value={counts.ready}
           icon={Sparkles}
           tone="emerald"
+          helpId="reservations.stat.ready"
           active={statusFilter === 'آماده تحویل'}
           onClick={() => setStatusFilter('آماده تحویل')}
         />
@@ -239,6 +241,7 @@ export function ReservationsModule({
           value={counts.waiting}
           icon={Clock}
           tone="amber"
+          helpId="reservations.stat.waiting"
           active={statusFilter === 'در صف انتظار'}
           onClick={() => setStatusFilter('در صف انتظار')}
         />
@@ -247,6 +250,7 @@ export function ReservationsModule({
           value={counts.done}
           icon={BookmarkCheck}
           tone="indigo"
+          helpId="reservations.stat.done"
           active={statusFilter === 'تحویل‌داده‌شده'}
           onClick={() => setStatusFilter('تحویل‌داده‌شده')}
         />
@@ -258,6 +262,7 @@ export function ReservationsModule({
           <Search className="w-4 h-4 text-slate-400 absolute right-3.5 top-1/2 -translate-y-1/2" />
           <input
             type="text"
+            data-help="reservations.search"
             value={search}
             onChange={(e) => setSearch(toEnDigits(e.target.value))}
             placeholder="جست‌وجوی سریع متقاضی، کد محصلی، کتاب یا بارکد..."
@@ -269,6 +274,7 @@ export function ReservationsModule({
           {statusFilter !== 'همه' && (
             <button
               type="button"
+              data-help="reservations.resetFilter"
               onClick={() => setStatusFilter('همه')}
               className="px-3 py-2.5 text-xs font-semibold text-slate-600 bg-slate-100 rounded-xl hover:bg-slate-200 cursor-pointer"
             >
@@ -278,6 +284,7 @@ export function ReservationsModule({
           <PrintButton label="چاپ لیست" />
           <button
             type="button"
+            data-help="reservations.btn.create"
             onClick={openNewModal}
             className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-bold rounded-xl btn-3d-primary cursor-pointer whitespace-nowrap"
           >
@@ -301,6 +308,7 @@ export function ReservationsModule({
           description="می‌توانید فیلتر وضعیت را تغییر دهید یا یک رزرو جدید در صف انتظار ثبت کنید."
           actionLabel="ثبت رزرو"
           onAction={openNewModal}
+          actionHelpId="reservations.btn.create"
         />
       ) : (
         <div className="card-3d overflow-hidden print-clean">
@@ -363,6 +371,7 @@ export function ReservationsModule({
                         {r.status === 'در صف انتظار' && (
                           <button
                             type="button"
+                            data-help="reservations.action.markReady"
                             disabled={r.available_copies <= (readyCountByBook.get(r.book_id) ?? 0)}
                             onClick={() => updateStatus(r.id, 'آماده تحویل')}
                             title={
@@ -379,6 +388,7 @@ export function ReservationsModule({
                         {r.status === 'آماده تحویل' && r.available_copies > 0 && (
                           <button
                             type="button"
+                            data-help="reservations.action.issueLoan"
                             onClick={() => onIssueLoan(r)}
                             className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200/80 rounded-lg hover:bg-emerald-100 cursor-pointer"
                           >
@@ -389,6 +399,7 @@ export function ReservationsModule({
                         {(r.status === 'در صف انتظار' || r.status === 'آماده تحویل') && (
                           <button
                             type="button"
+                            data-help="reservations.action.cancel"
                             onClick={() => updateStatus(r.id, 'لغو شده')}
                             title="لغو رزرو"
                             className="p-2 text-slate-400 hover:text-amber-700 hover:bg-amber-50 rounded-lg cursor-pointer"
@@ -399,6 +410,7 @@ export function ReservationsModule({
                         {currentUser.role === 'manager' && (
                           <button
                             type="button"
+                            data-help="reservations.action.delete"
                             onClick={() => handleDelete(r.id)}
                             title="حذف"
                             className="p-2 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg cursor-pointer"
@@ -417,7 +429,12 @@ export function ReservationsModule({
       )}
 
       {/* New Reservation Modal */}
-      <Modal open={modalOpen} title="ثبت درخواست رزرو کتاب" onClose={() => setModalOpen(false)}>
+      <Modal
+        open={modalOpen}
+        title="ثبت درخواست رزرو کتاب"
+        onClose={() => setModalOpen(false)}
+        helpId="modal.reservationForm"
+      >
         <form onSubmit={handleCreate} className="space-y-4">
           {formError && (
             <div className="p-3 text-xs font-medium text-rose-800 bg-rose-50 border border-rose-200 rounded-xl">
@@ -425,7 +442,7 @@ export function ReservationsModule({
             </div>
           )}
 
-          <div>
+          <div data-help="reservations.form.book">
             <label className="block text-xs font-bold text-slate-700 mb-1.5">انتخاب کتاب *</label>
             <select
               required
@@ -450,7 +467,7 @@ export function ReservationsModule({
           </div>
 
           {members.length > 0 && (
-            <div className="p-3 rounded-xl bg-slate-50/80 border border-slate-200/80 space-y-2">
+            <div data-help="reservations.form.memberSearch" data-help-focus-lock="true" className="p-3 rounded-xl bg-slate-50/80 border border-slate-200/80 space-y-2">
               <label className="block text-[11px] font-bold text-slate-600">
                 انتخاب سریع از اعضای رسمی (اختیاری — برای پرکردن خودکار مشخصات)
               </label>
@@ -494,7 +511,7 @@ export function ReservationsModule({
           )}
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div>
+            <div data-help="reservations.form.requesterName">
               <label className="block text-xs font-bold text-slate-700 mb-1.5">نام متقاضی *</label>
               <input
                 type="text"
@@ -505,7 +522,7 @@ export function ReservationsModule({
               />
             </div>
 
-            <div>
+            <div data-help="reservations.form.requesterCode">
               <label className="block text-xs font-bold text-slate-700 mb-1.5">کد محصلی / آی‌دی *</label>
               <input
                 type="text"
@@ -518,7 +535,7 @@ export function ReservationsModule({
               />
             </div>
 
-            <div>
+            <div data-help="reservations.form.faculty">
               <label className="block text-xs font-bold text-slate-700 mb-1.5">پوهنځی *</label>
               <select
                 value={form.faculty}
@@ -533,7 +550,7 @@ export function ReservationsModule({
               </select>
             </div>
 
-            <div>
+            <div data-help="reservations.form.phone">
               <label className="block text-xs font-bold text-slate-700 mb-1.5">شماره تماس</label>
               <input
                 type="text"
@@ -545,7 +562,7 @@ export function ReservationsModule({
               />
             </div>
 
-            <div className="md:col-span-2">
+            <div className="md:col-span-2" data-help="reservations.form.notes">
               <label className="block text-xs font-bold text-slate-700 mb-1.5">یادداشت</label>
               <input
                 type="text"
@@ -559,6 +576,7 @@ export function ReservationsModule({
           <div className="flex items-center justify-end gap-2.5 pt-4 border-t border-slate-100">
             <button
               type="button"
+              data-help="reservations.form.cancel"
               onClick={() => setModalOpen(false)}
               className="px-4 py-2.5 text-xs font-semibold text-slate-700 bg-slate-100 rounded-xl hover:bg-slate-200 cursor-pointer"
             >
@@ -567,6 +585,7 @@ export function ReservationsModule({
             <button
               type="submit"
               disabled={saving}
+              data-help="reservations.form.submit"
               className="px-5 py-2.5 text-xs font-bold rounded-xl btn-3d-primary disabled:opacity-60 cursor-pointer"
             >
               {saving ? 'در حال ثبت...' : 'ثبت در صف رزرو'}

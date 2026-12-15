@@ -223,6 +223,7 @@ export function BooksModule({
           value={stats.totalTitles}
           icon={BookOpen}
           tone="blue"
+          helpId="books.stat.totalTitles"
           active={availabilityFilter === 'all'}
           onClick={() => setAvailabilityFilter('all')}
         />
@@ -231,12 +232,14 @@ export function BooksModule({
           value={stats.totalCopies}
           icon={BookCopy}
           tone="indigo"
+          helpId="books.stat.totalCopies"
         />
         <MiniStatCard
           label="عناوین موجود"
           value={stats.availableTitles}
           icon={BookCheck}
           tone="emerald"
+          helpId="books.stat.available"
           active={availabilityFilter === 'available'}
           onClick={() => setAvailabilityFilter('available')}
         />
@@ -245,6 +248,7 @@ export function BooksModule({
           value={stats.unavailableTitles}
           icon={AlertCircle}
           tone="amber"
+          helpId="books.stat.unavailable"
           active={availabilityFilter === 'unavailable'}
           onClick={() => setAvailabilityFilter('unavailable')}
         />
@@ -257,6 +261,7 @@ export function BooksModule({
             <Search className="w-4 h-4 text-slate-400 absolute right-3.5 top-1/2 -translate-y-1/2" />
             <input
               type="text"
+              data-help="books.search"
               value={search}
               onChange={(e) => setSearch(toEnDigits(e.target.value))}
               placeholder="جست‌وجوی آنی عنوان، نویسنده، ISBN یا اسکن بارکد..."
@@ -265,6 +270,7 @@ export function BooksModule({
           </div>
 
           <select
+            data-help="books.facultyFilter"
             value={facultyFilter}
             onChange={(e) => setFacultyFilter(e.target.value)}
             className="px-3.5 py-2.5 text-sm font-medium bg-white border border-slate-200 rounded-xl focus:outline-none focus:border-blue-600"
@@ -282,6 +288,7 @@ export function BooksModule({
           <PrintButton label="چاپ فهرست" />
           <button
             type="button"
+            data-help="books.btn.create"
             onClick={openCreateModal}
             className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-bold rounded-xl btn-3d-primary cursor-pointer whitespace-nowrap"
           >
@@ -305,6 +312,7 @@ export function BooksModule({
           description="می‌توانید فیلترها را تغییر دهید یا اولین منبع علمی پوهنځی را ثبت کنید."
           actionLabel="ثبت کتاب جدید"
           onAction={openCreateModal}
+          actionHelpId="books.btn.create"
         />
       ) : (
         <div className={`card-3d overflow-hidden print-clean ${barcodeBook ? 'no-print' : ''}`}>
@@ -363,6 +371,7 @@ export function BooksModule({
                           return (
                             <button
                               type="button"
+                              data-help="books.action.loan"
                               onClick={() => onQuickLoan(book)}
                               disabled={freeUnreserved <= 0}
                               title={
@@ -379,6 +388,7 @@ export function BooksModule({
                         })()}
                         <button
                           type="button"
+                          data-help="books.action.reserve"
                           onClick={() => onQuickReserve(book)}
                           title="ثبت رزرو"
                           className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-amber-800 bg-amber-50 border border-amber-200/80 rounded-lg hover:bg-amber-100 cursor-pointer"
@@ -388,6 +398,7 @@ export function BooksModule({
                         </button>
                         <button
                           type="button"
+                          data-help="books.action.barcode"
                           onClick={() => setBarcodeBook(book)}
                           title="بارکد"
                           className="p-2 text-slate-500 hover:text-slate-900 hover:bg-slate-100 rounded-lg cursor-pointer"
@@ -396,6 +407,7 @@ export function BooksModule({
                         </button>
                         <button
                           type="button"
+                          data-help="books.action.edit"
                           onClick={() => openEditModal(book)}
                           title="ویرایش"
                           className="p-2 text-slate-500 hover:text-blue-600 hover:bg-blue-50 rounded-lg cursor-pointer"
@@ -405,6 +417,7 @@ export function BooksModule({
                         {currentUser.role === 'manager' && (
                           <button
                             type="button"
+                            data-help="books.action.delete"
                             onClick={() => handleDelete(book)}
                             title="حذف"
                             className="p-2 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg cursor-pointer"
@@ -427,6 +440,7 @@ export function BooksModule({
         open={modalOpen}
         title={editingBook ? `ویرایش کتاب: ${editingBook.title}` : 'ثبت منبع علمی جدید'}
         onClose={() => setModalOpen(false)}
+        helpId="modal.bookForm"
       >
         <form onSubmit={handleSave} className="space-y-4">
           {formError && (
@@ -436,7 +450,7 @@ export function BooksModule({
           )}
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div className="md:col-span-2">
+            <div className="md:col-span-2" data-help="books.form.title">
               <label className="block text-xs font-bold text-slate-700 mb-1.5">عنوان کامل کتاب *</label>
               <input
                 type="text"
@@ -447,7 +461,7 @@ export function BooksModule({
               />
             </div>
 
-            <div>
+            <div data-help="books.form.author">
               <label className="block text-xs font-bold text-slate-700 mb-1.5">نویسنده *</label>
               <input
                 type="text"
@@ -458,7 +472,7 @@ export function BooksModule({
               />
             </div>
 
-            <div>
+            <div data-help="books.form.faculty">
               <label className="block text-xs font-bold text-slate-700 mb-1.5">پوهنځی *</label>
               <select
                 value={form.faculty}
@@ -473,7 +487,7 @@ export function BooksModule({
               </select>
             </div>
 
-            <div>
+            <div data-help="books.form.barcode">
               <label className="block text-xs font-bold text-slate-700 mb-1.5">کد بارکد *</label>
               <input
                 type="text"
@@ -486,7 +500,7 @@ export function BooksModule({
               />
             </div>
 
-            <div>
+            <div data-help="books.form.isbn">
               <label className="block text-xs font-bold text-slate-700 mb-1.5">ISBN *</label>
               <input
                 type="text"
@@ -499,7 +513,7 @@ export function BooksModule({
               />
             </div>
 
-            <div>
+            <div data-help="books.form.publisher">
               <label className="block text-xs font-bold text-slate-700 mb-1.5">ناشر</label>
               <input
                 type="text"
@@ -509,7 +523,7 @@ export function BooksModule({
               />
             </div>
 
-            <div>
+            <div data-help="books.form.shelf">
               <label className="block text-xs font-bold text-slate-700 mb-1.5">محل قفسه</label>
               <input
                 type="text"
@@ -520,7 +534,7 @@ export function BooksModule({
               />
             </div>
 
-            <div>
+            <div data-help="books.form.totalCopies">
               <label className="block text-xs font-bold text-slate-700 mb-1.5">تعداد کل *</label>
               <input
                 type="text"
@@ -544,7 +558,7 @@ export function BooksModule({
               />
             </div>
 
-            <div>
+            <div data-help="books.form.availableCopies">
               <label className="block text-xs font-bold text-slate-700 mb-1.5">موجود در قفسه *</label>
               <input
                 type="text"
@@ -558,7 +572,7 @@ export function BooksModule({
               />
             </div>
 
-            <div>
+            <div data-help="books.form.language">
               <label className="block text-xs font-bold text-slate-700 mb-1.5">زبان</label>
               <select
                 value={form.language}
@@ -572,7 +586,7 @@ export function BooksModule({
               </select>
             </div>
 
-            <div>
+            <div data-help="books.form.publishYear">
               <label className="block text-xs font-bold text-slate-700 mb-1.5">سال نشر</label>
               <input
                 type="text"
@@ -585,7 +599,7 @@ export function BooksModule({
               />
             </div>
 
-            <div className="md:col-span-2">
+            <div className="md:col-span-2" data-help="books.form.description">
               <label className="block text-xs font-bold text-slate-700 mb-1.5">توضیحات</label>
               <textarea
                 rows={2}
@@ -599,6 +613,7 @@ export function BooksModule({
           <div className="flex items-center justify-end gap-2.5 pt-4 border-t border-slate-100">
             <button
               type="button"
+              data-help="books.form.cancel"
               onClick={() => setModalOpen(false)}
               className="px-4 py-2.5 text-xs font-semibold text-slate-700 bg-slate-100 rounded-xl hover:bg-slate-200 cursor-pointer"
             >
@@ -607,6 +622,7 @@ export function BooksModule({
             <button
               type="submit"
               disabled={saving}
+              data-help="books.form.submit"
               className="px-5 py-2.5 text-xs font-bold rounded-xl btn-3d-primary disabled:opacity-60 cursor-pointer"
             >
               {saving ? 'در حال ذخیره...' : editingBook ? 'ذخیره تغییرات' : 'ثبت کتاب'}
@@ -620,6 +636,7 @@ export function BooksModule({
         title="برچسب بارکد کتاب"
         onClose={() => setBarcodeBook(null)}
         maxWidth="max-w-md"
+        helpId="modal.bookBarcode"
       >
         {barcodeBook && (
           <div className="flex flex-col items-center text-center space-y-4">
@@ -631,6 +648,7 @@ export function BooksModule({
             </div>
             <button
               type="button"
+              data-help="books.barcode.printBtn"
               onClick={() => window.print()}
               className="px-5 py-2.5 text-xs font-bold rounded-xl btn-3d-primary cursor-pointer"
             >

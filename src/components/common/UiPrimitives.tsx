@@ -2,6 +2,7 @@ import React from 'react';
 import { Printer, X } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { formatFaNumber, formatShamsiDate, getInitials } from '../../utils/format.ts';
+import { useHelpModal } from './LiveHelpSystem.tsx';
 
 export function MiniStatCard({
   label,
@@ -10,6 +11,7 @@ export function MiniStatCard({
   tone = 'blue',
   active = false,
   onClick,
+  helpId,
 }: {
   label: string;
   value: number | string;
@@ -17,6 +19,7 @@ export function MiniStatCard({
   tone?: 'blue' | 'emerald' | 'amber' | 'rose' | 'indigo' | 'slate';
   active?: boolean;
   onClick?: () => void;
+  helpId?: string;
 }) {
   const iconColors: Record<string, string> = {
     blue: 'bg-blue-50 text-blue-600',
@@ -58,6 +61,7 @@ export function MiniStatCard({
       <button
         type="button"
         onClick={onClick}
+        data-help={helpId}
         className={`card-3d p-4 sm:p-5 w-full ${interactiveClass} ${activeRing}`}
       >
         {content}
@@ -65,7 +69,11 @@ export function MiniStatCard({
     );
   }
 
-  return <div className={`card-3d p-4 sm:p-5 ${activeRing}`}>{content}</div>;
+  return (
+    <div data-help={helpId} className={`card-3d p-4 sm:p-5 ${activeRing}`}>
+      {content}
+    </div>
+  );
 }
 
 export function PersonAvatar({
@@ -143,11 +151,18 @@ export function PrintLetterhead({
   );
 }
 
-export function PrintButton({ label = 'چاپ / خروجی PDF' }: { label?: string }) {
+export function PrintButton({
+  label = 'چاپ / خروجی PDF',
+  helpId = 'common.print',
+}: {
+  label?: string;
+  helpId?: string;
+}) {
   return (
     <button
       type="button"
       onClick={() => window.print()}
+      data-help={helpId}
       title={label}
       className="no-print inline-flex items-center gap-2 px-3.5 py-2.5 text-xs font-semibold text-slate-700 bg-white border border-slate-200 rounded-xl shadow-2xs hover:bg-slate-50 hover:border-slate-300 transition-all whitespace-nowrap shrink-0 cursor-pointer"
     >
@@ -163,13 +178,17 @@ export function Modal({
   onClose,
   children,
   maxWidth = 'max-w-2xl',
+  helpId,
 }: {
   open: boolean;
   title: string;
   onClose: () => void;
   children: React.ReactNode;
   maxWidth?: string;
+  helpId?: string;
 }) {
+  useHelpModal(open, helpId);
+
   return (
     <AnimatePresence>
       {open && (
@@ -193,6 +212,7 @@ export function Modal({
               <h3 className="text-base font-bold text-slate-900">{title}</h3>
               <button
                 type="button"
+                data-help="modal.close"
                 onClick={onClose}
                 className="p-1.5 text-slate-400 hover:text-slate-900 hover:bg-slate-200/70 rounded-xl transition-colors cursor-pointer"
                 aria-label="بستن"
@@ -213,11 +233,13 @@ export function EmptyState({
   description,
   actionLabel,
   onAction,
+  actionHelpId,
 }: {
   title: string;
   description: string;
   actionLabel?: string;
   onAction?: () => void;
+  actionHelpId?: string;
 }) {
   return (
     <div className="no-print card-3d flex flex-col items-center justify-center py-14 px-6 text-center">
@@ -227,6 +249,7 @@ export function EmptyState({
         <button
           type="button"
           onClick={onAction}
+          data-help={actionHelpId}
           className="mt-5 px-5 py-2.5 text-sm font-semibold rounded-xl btn-3d-primary cursor-pointer"
         >
           {actionLabel}

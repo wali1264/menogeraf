@@ -78,6 +78,7 @@ export function DashboardModule({
     value: string;
     subtext: string;
     target: ModuleId;
+    helpId: string;
     icon: typeof BookOpen;
     iconBg: string;
     dotColor: string;
@@ -87,6 +88,7 @@ export function DashboardModule({
       value: formatFaNumber(stats.totalCopies),
       subtext: `${formatFaNumber(stats.totalTitles)} عنوان ثبت‌شده`,
       target: 'books',
+      helpId: 'dashboard.kpi.totalBooks',
       icon: BookOpen,
       iconBg: 'bg-emerald-50 text-emerald-600',
       dotColor: 'text-emerald-600',
@@ -96,6 +98,7 @@ export function DashboardModule({
       value: formatFaNumber(stats.availableCopies),
       subtext: `از مجموع ${formatFaNumber(stats.totalCopies)} جلد`,
       target: 'books',
+      helpId: 'dashboard.kpi.availableBooks',
       icon: BookCheck,
       iconBg: 'bg-blue-50 text-blue-600',
       dotColor: 'text-blue-600',
@@ -105,6 +108,7 @@ export function DashboardModule({
       value: formatFaNumber(stats.waitingReservations + stats.readyReservations),
       subtext: `${toFaDigits(stats.readyReservations)} آماده تحویل · ${toFaDigits(stats.waitingReservations)} در صف`,
       target: 'reservations',
+      helpId: 'dashboard.kpi.reservations',
       icon: BookMarked,
       iconBg: 'bg-amber-50 text-amber-600',
       dotColor: 'text-amber-600',
@@ -114,6 +118,7 @@ export function DashboardModule({
       value: formatFaNumber(stats.todayVisitors),
       subtext: `${toFaDigits(stats.currentlyInside)} نفر هم‌اکنون در سالن`,
       target: 'visitors',
+      helpId: 'dashboard.kpi.visitors',
       icon: UserCheck,
       iconBg: 'bg-rose-50 text-rose-600',
       dotColor: 'text-rose-600',
@@ -123,6 +128,7 @@ export function DashboardModule({
       value: formatFaNumber(stats.todayShiftsCount),
       subtext: 'نوبت‌کاری صبح و بعدازظهر',
       target: 'shifts',
+      helpId: 'dashboard.kpi.shifts',
       icon: CalendarClock,
       iconBg: 'bg-teal-50 text-teal-600',
       dotColor: 'text-teal-600',
@@ -132,6 +138,7 @@ export function DashboardModule({
       value: formatFaNumber(stats.activeEmployees),
       subtext: `از مجموع ${toFaDigits(stats.totalEmployees)} پرونده پرسنلی`,
       target: 'employees',
+      helpId: 'dashboard.kpi.employees',
       icon: Users,
       iconBg: 'bg-indigo-50 text-indigo-600',
       dotColor: 'text-indigo-600',
@@ -149,6 +156,7 @@ export function DashboardModule({
           return (
             <div
               key={card.title}
+              data-help={card.helpId}
               onClick={() => onNavigate(card.target)}
               role="button"
               tabIndex={0}
@@ -190,6 +198,7 @@ export function DashboardModule({
           value={stats.activeMembers ?? 0}
           icon={UserCog}
           tone="blue"
+          helpId="dashboard.mini.members"
           onClick={() => onNavigate('members')}
         />
         <MiniStatCard
@@ -197,6 +206,7 @@ export function DashboardModule({
           value={stats.activeLoans ?? 0}
           icon={ArrowRightLeft}
           tone="indigo"
+          helpId="dashboard.mini.activeLoans"
           onClick={() => onNavigate('loans')}
         />
         <MiniStatCard
@@ -204,6 +214,7 @@ export function DashboardModule({
           value={stats.overdueLoans ?? 0}
           icon={AlertTriangle}
           tone="amber"
+          helpId="dashboard.mini.overdueLoans"
           onClick={() => onNavigate('loans')}
         />
         <MiniStatCard
@@ -211,6 +222,7 @@ export function DashboardModule({
           value={stats.unpaidFinesAfn ?? 0}
           icon={Banknote}
           tone="rose"
+          helpId="dashboard.mini.unpaidFines"
           onClick={() => onNavigate('fines')}
         />
       </div>
@@ -220,7 +232,7 @@ export function DashboardModule({
         {/* Priority Reservation Queue + Overdue Alerts */}
         <div className="lg:col-span-7 space-y-6">
           {overdueLoansPreview.length > 0 && (
-            <div className="card-3d p-6 border-rose-200/80 bg-rose-50/30">
+            <div data-help="dashboard.overduePanel" className="card-3d p-6 border-rose-200/80 bg-rose-50/30">
               <div className="flex items-center justify-between pb-3 border-b border-rose-200/60">
                 <div>
                   <h2 className="text-base font-extrabold text-rose-900">هشدارهای فوری تاخیر بازگشت کتاب</h2>
@@ -228,6 +240,7 @@ export function DashboardModule({
                 </div>
                 <button
                   type="button"
+                  data-help="dashboard.btn.goLoans"
                   onClick={() => onNavigate('loans')}
                   className="no-print inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-rose-700 bg-white border border-rose-200 hover:bg-rose-50 rounded-xl transition-colors cursor-pointer"
                 >
@@ -252,7 +265,7 @@ export function DashboardModule({
             </div>
           )}
 
-          <div className="card-3d p-6">
+          <div data-help="dashboard.reservationsPanel" className="card-3d p-6">
             <div className="flex items-center justify-between pb-4 border-b border-slate-100">
               <div>
                 <h2 className="text-base font-extrabold text-slate-900">اولویت صف رزرو کتاب‌ها</h2>
@@ -262,6 +275,7 @@ export function DashboardModule({
               </div>
               <button
                 type="button"
+                data-help="dashboard.btn.goReservations"
                 onClick={() => onNavigate('reservations')}
                 className="no-print inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-blue-600 bg-blue-50/80 hover:bg-blue-100/80 rounded-xl transition-colors cursor-pointer"
               >
@@ -304,7 +318,7 @@ export function DashboardModule({
 
         {/* Today's Shifts + Faculty Breakdown */}
         <div className="lg:col-span-5 space-y-6">
-          <div className="card-3d p-6">
+          <div data-help="dashboard.shiftsPanel" className="card-3d p-6">
             <div className="flex items-center justify-between pb-4 border-b border-slate-100">
               <div>
                 <h2 className="text-base font-extrabold text-slate-900">شیفت‌های فعال امروز</h2>
@@ -312,6 +326,7 @@ export function DashboardModule({
               </div>
               <button
                 type="button"
+                data-help="dashboard.btn.goShifts"
                 onClick={() => onNavigate('shifts')}
                 className="no-print inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-blue-600 bg-blue-50/80 hover:bg-blue-100/80 rounded-xl transition-colors cursor-pointer"
               >
@@ -356,7 +371,7 @@ export function DashboardModule({
             )}
           </div>
 
-          <div className="card-3d p-6">
+          <div data-help="dashboard.facultyPanel" className="card-3d p-6">
             <h2 className="text-base font-extrabold text-slate-900">توزیع منابع بر اساس پوهنځی</h2>
             <p className="text-xs text-slate-500 mt-1 mb-5">تعداد جلدهای ثبت‌شده در مخزن</p>
             {facultyBreakdown.length === 0 ? (
@@ -389,7 +404,7 @@ export function DashboardModule({
       </div>
 
       {/* Recent Visitors Table */}
-      <div className="card-3d p-6">
+      <div data-help="dashboard.visitorsPanel" className="card-3d p-6">
         <div className="flex items-center justify-between pb-4 border-b border-slate-100">
           <div>
             <h2 className="text-base font-extrabold text-slate-900">آخرین مراجعه‌کنندگان ثبت‌شده</h2>
@@ -397,6 +412,7 @@ export function DashboardModule({
           </div>
           <button
             type="button"
+            data-help="dashboard.btn.goVisitors"
             onClick={() => onNavigate('visitors')}
             className="no-print inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-blue-600 bg-blue-50/80 hover:bg-blue-100/80 rounded-xl transition-colors cursor-pointer"
           >

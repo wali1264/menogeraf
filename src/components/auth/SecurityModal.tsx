@@ -66,6 +66,7 @@ export function ManagerMasterKeyBadge() {
       </span>
       <button
         type="button"
+        data-help="employees.masterKey.view"
         onClick={() => setRevealed((v) => !v)}
         title={revealed ? 'مخفی کردن' : 'نمایش شاه‌کلید'}
         className="p-1 text-amber-700 hover:bg-amber-100 rounded-lg cursor-pointer"
@@ -74,6 +75,7 @@ export function ManagerMasterKeyBadge() {
       </button>
       <button
         type="button"
+        data-help="employees.masterKey.copy"
         onClick={handleCopy}
         title="کپی شاه‌کلید"
         className="p-1 text-amber-700 hover:bg-amber-100 rounded-lg cursor-pointer"
@@ -82,6 +84,7 @@ export function ManagerMasterKeyBadge() {
       </button>
       <button
         type="button"
+        data-help="employees.masterKey.regen"
         onClick={handleRegenerate}
         disabled={loading}
         title="تولید شاه‌کلید جدید"
@@ -185,7 +188,13 @@ export function SecurityModal({
   }
 
   return (
-    <Modal open={open} title="تنظیمات امنیتی و تغییر رمز عبور" onClose={onClose} maxWidth="max-w-md">
+    <Modal
+      open={open}
+      title="تنظیمات امنیتی و تغییر رمز عبور"
+      onClose={onClose}
+      maxWidth="max-w-md"
+      helpId="modal.security"
+    >
       <div className="space-y-5">
         <form onSubmit={handleChangePassword} className="space-y-3.5">
           {error && (
@@ -199,7 +208,7 @@ export function SecurityModal({
             </div>
           )}
 
-          <div>
+          <div data-help="security.currentPassword">
             <label className="block text-xs font-bold text-slate-700 mb-1.5">رمز عبور فعلی</label>
             <div className="relative">
               <input
@@ -212,6 +221,7 @@ export function SecurityModal({
               />
               <button
                 type="button"
+                data-help="security.toggleShow"
                 onClick={() => setShowPasswords((v) => !v)}
                 className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
                 aria-label={showPasswords ? 'مخفی کردن رمزها' : 'نمایش رمزها'}
@@ -221,7 +231,7 @@ export function SecurityModal({
             </div>
           </div>
 
-          <div>
+          <div data-help="security.newPassword">
             <label className="block text-xs font-bold text-slate-700 mb-1.5">رمز عبور جدید (حداقل ۶ کاراکتر)</label>
             <input
               type={showPasswords ? 'text' : 'password'}
@@ -233,7 +243,7 @@ export function SecurityModal({
             />
           </div>
 
-          <div>
+          <div data-help="security.confirmPassword">
             <label className="block text-xs font-bold text-slate-700 mb-1.5">تکرار رمز عبور جدید</label>
             <input
               type={showPasswords ? 'text' : 'password'}
@@ -248,6 +258,7 @@ export function SecurityModal({
           <button
             type="submit"
             disabled={saving}
+            data-help="security.save"
             className="w-full py-2.5 text-xs font-bold rounded-xl btn-3d-primary disabled:opacity-60 cursor-pointer"
           >
             {saving ? 'در حال ذخیره...' : 'ذخیره رمز عبور جدید'}
@@ -256,7 +267,10 @@ export function SecurityModal({
 
         {isManager && masterKey && (
           <div className="pt-4 border-t border-slate-100">
-            <div className="p-3.5 bg-amber-50/80 border border-amber-200/80 rounded-2xl space-y-2.5">
+            <div
+              data-help="security.masterKeyBox"
+              className="p-3.5 bg-amber-50/80 border border-amber-200/80 rounded-2xl space-y-2.5"
+            >
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2 text-xs font-bold text-amber-900">
                   <ShieldCheck className="w-4 h-4 text-amber-600" />
@@ -265,6 +279,7 @@ export function SecurityModal({
                 <div className="flex items-center gap-1">
                   <button
                     type="button"
+                    data-help="security.copyMasterKey"
                     onClick={handleCopyMasterKey}
                     className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold text-amber-800 bg-white border border-amber-200 rounded-lg hover:bg-amber-100 cursor-pointer"
                   >
@@ -273,6 +288,7 @@ export function SecurityModal({
                   </button>
                   <button
                     type="button"
+                    data-help="security.regenMasterKey"
                     onClick={handleRegenerate}
                     disabled={regenerating}
                     className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold text-amber-800 bg-white border border-amber-200 rounded-lg hover:bg-amber-100 cursor-pointer disabled:opacity-50"
